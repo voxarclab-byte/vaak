@@ -1,6 +1,6 @@
 export type LanguageChoice = 'auto' | 'en' | 'hi' | 'ta'
 export type BrowserModelId = 'tiny' | 'base' | 'small'
-export type EngineId = 'browser' | 'openai' | 'groq'
+export type EngineId = 'browser' | 'openai' | 'groq' | 'gemini'
 export type AnalysisProvider = 'groq' | 'openai' | 'gemini'
 export type GroqWhisperModel = 'whisper-large-v3' | 'whisper-large-v3-turbo'
 export type CodeMix = 'hinglish' | 'tanglish' | null
@@ -39,15 +39,13 @@ export type WorkerStatus = {
   progress: number | null
 }
 
-export type WorkerRequest = {
-  id: number
-  type: 'transcribe'
-  model: BrowserModelId
-  audio: Float32Array
-  language: LanguageChoice
-}
+export type WorkerRequest =
+  | { id: number; type: 'begin'; model: BrowserModelId; language: LanguageChoice; durationSec: number }
+  | { id: number; type: 'window'; audio: Float32Array; index: number; total: number; offsetSec: number }
+  | { id: number; type: 'finish' }
 
 export type WorkerResponse =
   | ({ id: number; type: 'status' } & WorkerStatus)
   | { id: number; type: 'result'; transcript: Transcript }
   | { id: number; type: 'error'; message: string }
+  | { id: number; type: 'ack' }

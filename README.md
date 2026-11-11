@@ -56,7 +56,7 @@ After each English transcript, Vaak can write a short briefing: at most three su
 
 That step needs a key in Settings. Groq is the recommended provider (`openai/gpt-oss-120b` for the briefing, `whisper-large-v3` for speech). OpenAI (`gpt-6-astra`) and Gemini are alternatives. Keys stay in local storage. With no key, transcription still runs in the browser and the briefing panel explains that a key is required. Preview a sample report from the empty state.
 
-Groq audio calls go to `https://api.groq.com/openai/v1`. The API allows browser CORS. Files over 25 MB are split into WAV parts.
+Groq audio calls go to `https://api.groq.com/openai/v1`. The API allows browser CORS. Recordings are cut into about 10-minute parts so each upload stays under 25 MB. A failed part is retried once. A 429 waits, using Retry-After when Groq sends it, then tries again. OpenAI uses the same split. Gemini sends each part inline, or through the Files API when a part is large. A long transcript is summarised in pieces, then merged into the same short briefing.
 
 ## Using it
 
@@ -72,7 +72,10 @@ The first browser run downloads the model before the first words appear. Later r
 
 - Whisper Small's Tamil is usable on clear speech and weaker on fast speech, names, and noise. Hindi is generally better. English is the strongest of the three.
 - Hinglish and Tanglish depend on a language-token guess plus a small list of common Roman-script words. Code-switching mid-sentence can still come out mixed.
-- In-browser inference is slower than realtime, especially on a phone. Clips are limited to 10 minutes (5 minutes for a recording) for that reason.
+- Recordings stop at 60:00 and keep the audio. Uploads longer than 60 minutes are refused. Files over 200 MB are refused.
+- Hosted speech (Groq, OpenAI) still rejects a single upload over 25 MB. Vaak splits those into about 10 minutes of 16 kHz mono WAV, or keeps the compressed recording parts when they are already under the cap.
+- In-browser Whisper walks the hour in 30-second windows. It is much slower than realtime on a phone, and a long Hindi or Tamil clip loads the model twice (original, then English). Keep the tab in front while recording. Wake Lock is used where the browser allows it.
+- There is no live partial transcript during the hour. Transcription starts after you stop.
 - Long silences can make Whisper repeat a phrase. Vaak collapses obvious loops, not all of them.
 - There is no speaker diarization and no word-level timing.
 - m4a/aac playback depends on the browser's decoder. WAV and MP3 are the safe formats.

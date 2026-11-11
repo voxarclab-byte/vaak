@@ -1,7 +1,15 @@
-import { normalizeLanguageCode, languageName } from './language.ts'
+import { detectCodeMix, languageName, normalizeLanguageCode } from './language.ts'
 import { cleanTranscript } from './text.ts'
 import type { LanguageChoice, Segment, Transcript } from './types.ts'
 import { segmentsFromChunks } from './export.ts'
+import {
+  RateLimitError,
+  retryDelayMs,
+  stitchTexts,
+  uploadParts,
+  withPartRetry,
+  type AudioPart,
+} from './parts.ts'
 
 type VerboseSegment = { start?: number; end?: number; text?: string }
 type VerboseResponse = {
@@ -11,26 +19,24 @@ type VerboseResponse = {
   segments?: VerboseSegment[]
 }
 
-function filenameFor(file: Blob, name: string): string {
-  if (/\.(mp3|wav|m4a|webm|ogg|mp4|mpeg|aac)$/i.test(name)) return name
-  if (file.type.includes('wav')) return 'audio.wav'
-  if (file.type.includes('mpeg') || file.type.includes('mp3')) return 'audio.mp3'
-  if (file.type.includes('mp4')) return 'audio.m4a'
-  if (file.type.includes('ogg')) return 'audio.ogg'
-  if (file.type.includes('webm')) return 'audio.webm'
-  return 'audio.wav'
+function shiftSegments(segments: VerboseSegment[] | undefined, offsetSec: number): Segment[] {
+  return segmentsFromChunks(
+    (segments ?? []).map((segment) => ({
+      text: segment.text,
+      timestamp: [(segment.start ?? 0) + offsetSec, segment.end == null ? null : segment.end + offsetSec],
+    })),
+  )
 }
 
 async function openaiAudio(
   path: 'transcriptions' | 'translations',
-  file: Blob,
-  filename: string,
+  piece: AudioPart,
   apiKey: string,
   fields: Record<string, string>,
-  signal: AbortSignal,
+  signal?: AbortSignal,
 ): Promise<VerboseResponse> {
   const body = new FormData()
-  body.append('file', file, filenameFor(file, filename))
+  body.append('file', piece.blob, piece.filename)
   body.append('model', 'whisper-1')
   body.append('response_format', 'verbose_json')
   for (const [key, value] of Object.entries(fields)) body.append(key, value)
@@ -40,6 +46,9 @@ async function openaiAudio(
     body,
     signal,
   })
+  if (response.status === 429) {
+    throw new RateLimitError(retryDelayMs(0, response.headers.get('retry-after')))
+  }
   if (!response.ok) {
     let message = `OpenAI request failed (${response.status}).`
     try {
@@ -56,61 +65,81 @@ async function openaiAudio(
   return (await response.json()) as VerboseResponse
 }
 
-function toSegments(segments: VerboseSegment[] | undefined): Segment[] {
-  return segmentsFromChunks(
-    (segments ?? []).map((segment) => ({
-      text: segment.text,
-      timestamp: [segment.start ?? 0, segment.end ?? null],
-    })),
-  )
-}
-
 export async function transcribeWithOpenAI(options: {
   file: Blob
   filename: string
+  pcm?: Float32Array | null
+  slices?: Blob[]
+  completeParts?: boolean
   apiKey: string
   language: LanguageChoice
   durationSec: number
-  signal: AbortSignal
+  signal?: AbortSignal
   onStatus: (label: string) => void
 }): Promise<Transcript> {
   const key = options.apiKey.trim()
   if (!key) {
     throw new Error('Add an OpenAI API key in Settings. It stays in this browser and is sent only to OpenAI.')
   }
-  options.onStatus('Sending audio to OpenAI…')
+  const pieces = uploadParts(options.file, options.filename, options.pcm ?? null, options.slices, options.completeParts)
+  if (pieces.length === 0) throw new Error('That audio file was empty.')
   const fields: Record<string, string> = {}
   if (options.language !== 'auto') fields.language = options.language
-  const originalResponse = await openaiAudio(
-    'transcriptions',
-    options.file,
-    options.filename,
-    key,
-    fields,
-    options.signal,
-  )
-  const detected = normalizeLanguageCode(originalResponse.language ?? options.language ?? 'en')
-  const code = options.language === 'auto' ? detected : options.language
-  const originalText = cleanTranscript(originalResponse.text ?? '')
-  const originalSegments = toSegments(originalResponse.segments)
-  let englishText = originalText
-  let englishSegments = originalSegments
-  if (code !== 'en') {
-    options.onStatus('Asking OpenAI for the English translation…')
-    const translated = await openaiAudio('translations', options.file, options.filename, key, {}, options.signal)
-    englishText = cleanTranscript(translated.text ?? '') || originalText
-    englishSegments = toSegments(translated.segments)
-    if (englishSegments.length === 0 && englishText) englishSegments = originalSegments
+  const originalParts: string[] = []
+  const englishParts: string[] = []
+  const originalSegments: Segment[] = []
+  const englishSegments: Segment[] = []
+  let detected: string = options.language === 'auto' ? 'en' : options.language
+
+  for (let index = 0; index < pieces.length; index += 1) {
+    const piece = pieces[index]
+    if (!piece) continue
+    const prefix = pieces.length > 1 ? `Part ${index + 1} of ${pieces.length}: ` : ''
+    options.onStatus(`${prefix}Transcribing with OpenAI…`)
+    const original = await withPartRetry(
+      () => openaiAudio('transcriptions', piece, key, fields, options.signal),
+      (ms, reason) =>
+        options.onStatus(
+          reason === 'rate-limit' ? `${prefix}OpenAI is busy. Retrying in ${Math.ceil(ms / 1000)}s…` : `${prefix}Retrying…`,
+        ),
+    )
+    if (index === 0) detected = normalizeLanguageCode(original.language ?? detected)
+    originalParts.push(cleanTranscript(original.text ?? ''))
+    originalSegments.push(...shiftSegments(original.segments, piece.offsetSec))
   }
+
+  const code = options.language === 'auto' ? detected : options.language
+  const codeMix = code === 'en' ? detectCodeMix(originalParts.join(' ')) : null
+  const translate = code !== 'en' || codeMix != null
+  if (translate) {
+    for (let index = 0; index < pieces.length; index += 1) {
+      const piece = pieces[index]
+      if (!piece) continue
+      const prefix = pieces.length > 1 ? `Part ${index + 1} of ${pieces.length}: ` : ''
+      options.onStatus(`${prefix}Translating into English…`)
+      const english = await withPartRetry(
+        () => openaiAudio('translations', piece, key, {}, options.signal),
+        (ms, reason) =>
+          options.onStatus(
+            reason === 'rate-limit' ? `${prefix}OpenAI is busy. Retrying in ${Math.ceil(ms / 1000)}s…` : `${prefix}Retrying…`,
+          ),
+      )
+      englishParts.push(cleanTranscript(english.text ?? ''))
+      englishSegments.push(...shiftSegments(english.segments, piece.offsetSec))
+    }
+  }
+
+  const originalText = cleanTranscript(stitchTexts(originalParts))
+  const englishText = translate ? cleanTranscript(stitchTexts(englishParts)) || originalText : originalText
   return {
-    languageCode: code,
-    languageName: languageName(code),
-    languageSource: options.language === 'auto' ? 'detected' : 'manual',
-    codeMix: null,
+    languageCode: codeMix === 'hinglish' ? 'hi' : codeMix === 'tanglish' ? 'ta' : code,
+    languageName: codeMix === 'hinglish' ? 'Hinglish' : codeMix === 'tanglish' ? 'Tanglish' : languageName(code),
+    languageSource: options.language === 'auto' ? (codeMix ? 'code-mix' : 'detected') : 'manual',
+    codeMix,
     originalText,
     englishText,
     originalSegments,
-    englishSegments,
-    durationSec: originalResponse.duration ?? options.durationSec,
+    englishSegments: translate && englishSegments.length > 0 ? englishSegments : originalSegments,
+    durationSec: options.durationSec,
   }
 }

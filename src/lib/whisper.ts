@@ -2,8 +2,9 @@ import { env, pipeline, Tensor } from '@huggingface/transformers'
 import { friendlyModelError } from './errors.ts'
 import { codeFromTokenKey, detectCodeMix, languageName, normalizeLanguageCode } from './language.ts'
 import { BROWSER_MODELS } from './models.ts'
+import { WHISPER_WINDOW_SECONDS } from './parts.ts'
 import { cleanTranscript, SAMPLE_RATE } from './text.ts'
-import type { BrowserModelId, LanguageChoice, Transcript, WorkerStatus } from './types.ts'
+import type { BrowserModelId, LanguageChoice, Segment, Transcript, WorkerStatus } from './types.ts'
 import { segmentsFromChunks } from './export.ts'
 
 type Logits = { data: ArrayLike<number>; dims: ArrayLike<number> }
@@ -185,7 +186,7 @@ async function runTask(
     task,
     return_timestamps: timestamps,
   }
-  if (duration > 28) {
+  if (duration > 32) {
     options.chunk_length_s = 30
     options.stride_length_s = 5
   }
@@ -280,3 +281,128 @@ export async function transcribeClip(
 }
 
 export { friendlyModelError }
+
+/**
+ * One loaded session per task (detect, then transcribe, then translate).
+ * Callers feed 30-second windows and drop each buffer after push returns.
+ */
+export class WindowSession {
+  private transcriber: AsrPipeline | null = null
+  private translator: AsrPipeline | null = null
+  private code = 'en'
+  private languageSource: Transcript['languageSource'] = 'detected'
+  private codeMix: Transcript['codeMix'] = null
+  private ready = false
+  private originalTexts: string[] = []
+  private englishTexts: string[] = []
+  private originalSegments: Segment[] = []
+  private englishSegments: Segment[] = []
+  private model: BrowserModelId
+  private languageChoice: LanguageChoice
+  private durationSec: number
+  private onStatus?: (status: WorkerStatus) => void
+
+  constructor(
+    model: BrowserModelId,
+    languageChoice: LanguageChoice,
+    durationSec: number,
+    onStatus?: (status: WorkerStatus) => void,
+  ) {
+    this.model = model
+    this.languageChoice = languageChoice
+    this.durationSec = durationSec
+    this.onStatus = onStatus
+  }
+
+  async push(pcm: Float32Array, index: number, total: number, offsetSec: number) {
+    const slow = total > 4
+    const prefix = total > 1 ? `Window ${index + 1} of ${total}. ` : ''
+    if (!this.ready) {
+      await this.prepare(pcm)
+      this.ready = true
+    }
+    this.onStatus?.({
+      label: `${prefix}${slow ? 'In-browser Whisper is slow on long audio. ' : ''}Transcribing…`,
+      progress: total > 0 ? (index + 0.15) / total : null,
+    })
+    let original = await runTask(this.transcriber!, pcm, this.code, 'transcribe', true)
+    if (index === 0 && this.languageChoice === 'auto' && this.code === 'en') {
+      const mix = detectCodeMix(original.text)
+      if (mix) {
+        this.code = mix === 'hinglish' ? 'hi' : 'ta'
+        this.codeMix = mix
+        this.languageSource = 'code-mix'
+        await this.transcriber?.dispose?.()
+        this.transcriber = (await loadTranscriber(this.model, this.onStatus)).pipeline
+        original = await runTask(this.transcriber, pcm, this.code, 'transcribe', true)
+      }
+    }
+    this.originalTexts.push(original.text)
+    this.originalSegments.push(...shiftBy(original.segments, offsetSec))
+    if (this.code !== 'en') {
+      if (!this.translator) {
+        this.translator = (await loadTranscriber(this.model, this.onStatus)).pipeline
+      }
+      this.onStatus?.({
+        label: `${prefix}${slow ? 'In-browser Whisper is slow on long audio. ' : ''}Translating…`,
+        progress: total > 0 ? (index + 0.7) / total : null,
+      })
+      const english = await runTask(this.translator, pcm, this.code, 'translate', true)
+      this.englishTexts.push(english.text || original.text)
+      this.englishSegments.push(...shiftBy(english.segments.length ? english.segments : original.segments, offsetSec))
+    }
+  }
+
+  async finish(): Promise<Transcript> {
+    const originalText = cleanTranscript(this.originalTexts.filter(Boolean).join(' '))
+    const translated = this.code !== 'en'
+    const englishText = translated ? cleanTranscript(this.englishTexts.filter(Boolean).join(' ')) || originalText : originalText
+    const normalized = normalizeLanguageCode(this.code)
+    return {
+      languageCode: normalized,
+      languageName: this.codeMix === 'hinglish' ? 'Hinglish' : this.codeMix === 'tanglish' ? 'Tanglish' : languageName(normalized),
+      languageSource: this.languageChoice === 'auto' ? this.languageSource : 'manual',
+      codeMix: this.codeMix,
+      originalText,
+      englishText,
+      originalSegments: this.originalSegments,
+      englishSegments: translated && this.englishSegments.length > 0 ? this.englishSegments : this.originalSegments,
+      durationSec: this.durationSec,
+    }
+  }
+
+  async dispose() {
+    await this.transcriber?.dispose?.()
+    await this.translator?.dispose?.()
+    this.transcriber = null
+    this.translator = null
+  }
+
+  private async prepare(first: Float32Array) {
+    if (this.languageChoice === 'auto') {
+      this.onStatus?.({ label: 'Detecting the language…', progress: null })
+      const detected = await openPipeline(this.model, this.onStatus, (pipeline) => detectLanguage(pipeline, first))
+      this.code = detected.code
+      this.languageSource = 'detected'
+    } else {
+      this.code = this.languageChoice
+      this.languageSource = 'manual'
+    }
+    this.onStatus?.({ label: 'Loading the speech model…', progress: null })
+    this.transcriber = (await loadTranscriber(this.model, this.onStatus)).pipeline
+  }
+}
+
+export function windowCount(sampleCount: number): number {
+  const size = WHISPER_WINDOW_SECONDS * SAMPLE_RATE
+  return Math.max(1, Math.ceil(sampleCount / size))
+}
+
+function shiftBy(segments: Segment[], offsetSec: number): Segment[] {
+  if (offsetSec === 0) return segments
+  return segments.map((segment) => ({
+    ...segment,
+    start: segment.start + offsetSec,
+    end: segment.end == null ? null : segment.end + offsetSec,
+  }))
+}

@@ -13,7 +13,7 @@ export const DEFAULT_SETTINGS: Settings = {
 }
 
 function isEngine(value: unknown): value is EngineId {
-  return value === 'browser' || value === 'openai' || value === 'groq'
+  return value === 'browser' || value === 'openai' || value === 'groq' || value === 'gemini'
 }
 
 function isModel(value: unknown): value is BrowserModelId {

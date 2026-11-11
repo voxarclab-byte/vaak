@@ -1,53 +1,8 @@
-import { encodeWav } from './wav.ts'
+import { PART_SECONDS } from './parts.ts'
 import { SAMPLE_RATE } from './text.ts'
 
-const WORKLET_SOURCE = `
-class VaakRecorder extends AudioWorkletProcessor {
-  constructor() {
-    super()
-    this.parts = []
-    this.count = 0
-    this.port.onmessage = () => this.flush(true)
-  }
-  flush(final) {
-    if (this.count === 0) {
-      if (final) this.port.postMessage({ type: 'flushed' })
-      return
-    }
-    const merged = new Float32Array(this.count)
-    let offset = 0
-    for (const part of this.parts) {
-      merged.set(part, offset)
-      offset += part.length
-    }
-    this.parts = []
-    this.count = 0
-    this.port.postMessage({ type: final ? 'flushed' : 'chunk', samples: merged }, [merged.buffer])
-  }
-  process(inputs) {
-    const channel = inputs[0] && inputs[0][0]
-    if (channel && channel.length) {
-      const copy = new Float32Array(channel)
-      this.parts.push(copy)
-      this.count += copy.length
-      if (this.count >= sampleRate / 5) this.flush(false)
-    }
-    return true
-  }
-}
-registerProcessor('vaak-recorder', VaakRecorder)
-`
-
-function concatFloat32(chunks: Float32Array[]): Float32Array {
-  const length = chunks.reduce((sum, chunk) => sum + chunk.length, 0)
-  const out = new Float32Array(length)
-  let offset = 0
-  for (const chunk of chunks) {
-    out.set(chunk, offset)
-    offset += chunk.length
-  }
-  return out
-}
+const SLICE_MS = 1000
+const BITRATE = 24_000
 
 async function resampleTo16k(samples: Float32Array, fromRate: number): Promise<Float32Array> {
   if (samples.length === 0) return samples
@@ -64,59 +19,105 @@ async function resampleTo16k(samples: Float32Array, fromRate: number): Promise<F
   return new Float32Array(rendered.getChannelData(0))
 }
 
+export type Recording = {
+  parts: Blob[]
+  mime: string
+  heard: boolean
+}
+
+type WakeLockSentinelLike = { release: () => Promise<void> }
+
 export class MicRecorder {
   private context: AudioContext | null = null
   private stream: MediaStream | null = null
-  private chunks: Float32Array[] = []
-  private node: AudioWorkletNode | ScriptProcessorNode | null = null
+  private recorder: MediaRecorder | null = null
+  private segmentChunks: Blob[] = []
+  private parts: Blob[] = []
   private raf = 0
+  private segmentTimer = 0
   private onLevel: ((level: number) => void) | null = null
   private analyser: AnalyserNode | null = null
-  private flushWait: (() => void) | null = null
   private stopped = false
+  private mime = 'audio/webm'
+  private heard = false
+  private wakeLock: WakeLockSentinelLike | null = null
+  private finishing: Promise<void> | null = null
+  private onVisible = () => {
+    if (document.visibilityState === 'visible' && !this.stopped) void this.requestWake()
+  }
 
   async start(onLevel: (level: number) => void) {
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error('This browser cannot use a microphone. Upload a file instead.')
     }
+    if (typeof MediaRecorder === 'undefined') {
+      throw new Error('This browser cannot record audio. Upload a file instead.')
+    }
     this.onLevel = onLevel
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
     })
+    this.mime = pickMime()
     this.context = new AudioContext()
     await this.context.resume()
     const source = this.context.createMediaStreamSource(this.stream)
     this.analyser = this.context.createAnalyser()
     this.analyser.fftSize = 1024
-    const mute = this.context.createGain()
-    mute.gain.value = 0
     source.connect(this.analyser)
-
-    try {
-      const blob = new Blob([WORKLET_SOURCE], { type: 'application/javascript' })
-      const url = URL.createObjectURL(blob)
-      await this.context.audioWorklet.addModule(url)
-      URL.revokeObjectURL(url)
-      const worklet = new AudioWorkletNode(this.context, 'vaak-recorder')
-      worklet.port.onmessage = (event: MessageEvent<{ type?: string; samples?: Float32Array }>) => {
-        const data = event.data
-        if (data.samples) this.chunks.push(data.samples)
-        if (data.type === 'flushed') this.flushWait?.()
-      }
-      this.analyser.connect(worklet)
-      worklet.connect(mute)
-      this.node = worklet
-    } catch {
-      const processor = this.context.createScriptProcessor(4096, 1, 1)
-      processor.onaudioprocess = (event) => {
-        this.chunks.push(new Float32Array(event.inputBuffer.getChannelData(0)))
-      }
-      this.analyser.connect(processor)
-      processor.connect(mute)
-      this.node = processor
-    }
-    mute.connect(this.context.destination)
+    document.addEventListener('visibilitychange', this.onVisible)
+    await this.requestWake()
+    this.openSegment()
     this.pumpLevel()
+  }
+
+  private openSegment() {
+    if (!this.stream || this.stopped) return
+    this.segmentChunks = []
+    const recorder = new MediaRecorder(this.stream, { mimeType: this.mime, audioBitsPerSecond: BITRATE })
+    recorder.ondataavailable = (event) => {
+      if (event.data.size > 0) this.segmentChunks.push(event.data)
+    }
+    recorder.start(SLICE_MS)
+    this.recorder = recorder
+    window.clearTimeout(this.segmentTimer)
+    this.segmentTimer = window.setTimeout(() => void this.rotate(), PART_SECONDS * 1000)
+  }
+
+  private async rotate() {
+    if (this.stopped) return
+    await this.finishSegment()
+    if (!this.stopped) this.openSegment()
+  }
+
+  private finishSegment(): Promise<void> {
+    if (this.finishing) return this.finishing
+    this.finishing = this.finishSegmentNow().finally(() => {
+      this.finishing = null
+    })
+    return this.finishing
+  }
+
+  private finishSegmentNow(): Promise<void> {
+    window.clearTimeout(this.segmentTimer)
+    const recorder = this.recorder
+    this.recorder = null
+    if (!recorder || recorder.state === 'inactive') {
+      this.pushSegment()
+      return Promise.resolve()
+    }
+    return new Promise((resolve) => {
+      recorder.onstop = () => {
+        this.pushSegment()
+        resolve()
+      }
+      recorder.stop()
+    })
+  }
+
+  private pushSegment() {
+    if (this.segmentChunks.length === 0) return
+    this.parts.push(new Blob(this.segmentChunks, { type: this.mime }))
+    this.segmentChunks = []
   }
 
   private pumpLevel() {
@@ -132,44 +133,65 @@ export class MicRecorder {
         const centered = (bin - 128) / 128
         sum += centered * centered
       }
-      this.onLevel?.(Math.min(1, Math.sqrt(sum / bins.length) * 3.2))
+      const level = Math.min(1, Math.sqrt(sum / bins.length) * 3.2)
+      if (level > 0.04) this.heard = true
+      this.onLevel?.(level)
     }
     this.raf = requestAnimationFrame(tick)
   }
 
-  async stop(): Promise<{ pcm: Float32Array; wav: Blob }> {
-    if (this.stopped) return { pcm: new Float32Array(), wav: encodeWav(new Float32Array()) }
-    this.stopped = true
-    const rate = this.context?.sampleRate ?? SAMPLE_RATE
-    if (this.node instanceof AudioWorkletNode) {
-      const flushed = new Promise<void>((resolve) => {
-        this.flushWait = resolve
-      })
-      this.node.port.postMessage('flush')
-      await Promise.race([flushed, new Promise((resolve) => setTimeout(resolve, 700))])
+  private async requestWake() {
+    const nav = navigator as Navigator & {
+      wakeLock?: { request: (type: 'screen') => Promise<WakeLockSentinelLike> }
     }
+    if (!nav.wakeLock) return
+    try {
+      this.wakeLock = await nav.wakeLock.request('screen')
+    } catch {
+      this.wakeLock = null
+    }
+  }
+
+  async stop(): Promise<Recording> {
+    if (this.stopped) return { parts: [], mime: this.mime, heard: this.heard }
+    this.stopped = true
+    await this.finishSegment()
+    const parts = this.parts
+    this.parts = []
     this.teardown()
-    const pcm = await resampleTo16k(concatFloat32(this.chunks), rate)
-    this.chunks = []
-    return { pcm, wav: encodeWav(pcm, SAMPLE_RATE) }
+    return { parts, mime: this.mime, heard: this.heard }
   }
 
   cancel() {
     this.stopped = true
+    window.clearTimeout(this.segmentTimer)
+    if (this.recorder && this.recorder.state !== 'inactive') this.recorder.stop()
+    this.recorder = null
+    this.segmentChunks = []
+    this.parts = []
     this.teardown()
-    this.chunks = []
   }
 
   private teardown() {
     cancelAnimationFrame(this.raf)
+    document.removeEventListener('visibilitychange', this.onVisible)
+    void this.wakeLock?.release().catch(() => undefined)
+    this.wakeLock = null
     this.onLevel?.(0)
     this.stream?.getTracks().forEach((track) => track.stop())
     this.stream = null
     void this.context?.close()
     this.context = null
-    this.node = null
     this.analyser = null
   }
+}
+
+function pickMime(): string {
+  const types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus']
+  for (const type of types) {
+    if (MediaRecorder.isTypeSupported(type)) return type
+  }
+  return 'audio/webm'
 }
 
 export function micErrorMessage(error: unknown): string {

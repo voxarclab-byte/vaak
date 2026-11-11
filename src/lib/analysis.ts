@@ -7,6 +7,7 @@ import {
   NO_OWNER,
   startOfLocalDay,
 } from './dates.ts'
+import { retryDelayMs } from './parts.ts'
 import type { Settings } from './types.ts'
 
 export const OPENAI_ANALYSIS_MODEL = 'gpt-6-astra'
@@ -102,6 +103,30 @@ export const SYSTEM_PROMPT = `You are a postgraduate-level expert in software, m
 
 Return only JSON matching the schema.`
 
+export const ANALYSIS_DIRECT_CHARS = 12_000
+const ANALYSIS_CHUNK_CHARS = 8_000
+
+const NOTES_SYSTEM = `Extract compact notes from this part of a meeting transcript. Keep every decision, owner, deadline, number, open question, and technical term. Drop small talk. Short bullets. Do not write the final briefing.`
+
+export function transcriptChunks(text: string, size = ANALYSIS_CHUNK_CHARS): string[] {
+  const trimmed = text.replace(/\s+/g, ' ').trim()
+  if (trimmed.length <= ANALYSIS_DIRECT_CHARS) return [trimmed]
+  const chunks: string[] = []
+  let rest = trimmed
+  while (rest.length > size) {
+    let cut = rest.lastIndexOf('. ', size)
+    if (cut >= size * 0.4) cut += 1
+    else {
+      cut = rest.lastIndexOf(' ', size)
+      if (cut < size * 0.4) cut = size
+    }
+    chunks.push(rest.slice(0, cut).trim())
+    rest = rest.slice(cut).trim()
+  }
+  if (rest) chunks.push(rest)
+  return chunks
+}
+
 export function buildAnalysisPrompt(englishText: string, meetingDate: Date): string {
   return `${meetingDateFacts(meetingDate)}
 
@@ -146,12 +171,32 @@ export async function analyzeTranscript(options: {
   settings: Settings
   meetingDate: Date
   signal?: AbortSignal
+  onProgress?: (label: string) => void
 }): Promise<MeetingReport> {
   const key = analysisKey(options.settings)
   if (!key) {
     throw new Error('Add an analysis API key in Settings. It stays in this browser.')
   }
-  const prompt = buildAnalysisPrompt(options.englishText, options.meetingDate)
+  const chunks = transcriptChunks(options.englishText)
+  let prompt = buildAnalysisPrompt(options.englishText, options.meetingDate)
+  if (chunks.length > 1) {
+    const notes: string[] = []
+    for (let index = 0; index < chunks.length; index += 1) {
+      options.onProgress?.(`Summarising part ${index + 1} of ${chunks.length}…`)
+      const note = await plainCompletion(
+        options.settings,
+        key,
+        NOTES_SYSTEM,
+        `${meetingDateFacts(options.meetingDate)}\n\nPart ${index + 1} of ${chunks.length}:\n${chunks[index] ?? ''}`,
+        options.signal,
+      )
+      notes.push(note.trim())
+    }
+    options.onProgress?.('Merging the full meeting…')
+    const merged = notes.map((note, index) => `Part ${index + 1}:\n${note}`).join('\n\n')
+    prompt = `${meetingDateFacts(options.meetingDate)}\n\nThese notes cover the full meeting in order. Use every part. Keep the usual limits: at most 3 summary bullets, one line per decoder row, crisp to-dos, and at most 4 improvements.\n\n${merged}`
+  }
+  options.onProgress?.('Writing the briefing…')
   const text =
     options.settings.analysisProvider === 'gemini'
       ? await geminiAnalysis(key, prompt, options.signal)
@@ -164,64 +209,80 @@ export async function analyzeTranscript(options: {
   })
 }
 
+async function plainCompletion(
+  settings: Settings,
+  apiKey: string,
+  system: string,
+  user: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  if (settings.analysisProvider === 'gemini') return geminiPlain(apiKey, system, user, signal)
+  if (settings.analysisProvider === 'openai') return openAiPlain(apiKey, system, user, signal)
+  return groqPlain(apiKey, system, user, signal)
+}
+
 async function openAiAnalysis(apiKey: string, prompt: string, signal?: AbortSignal): Promise<string> {
-  const response = await fetch('https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
-    signal,
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: OPENAI_ANALYSIS_MODEL,
-      messages: [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: prompt },
-      ],
-      response_format: {
-        type: 'json_schema',
-        json_schema: {
-          name: 'meeting_analysis',
-          strict: true,
-          schema: ANALYSIS_SCHEMA,
-        },
+  const payload = await postJson(
+    'https://api.openai.com/v1/chat/completions',
+    {
+      method: 'POST',
+      signal,
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
       },
-    }),
-  })
-  const payload: unknown = await response.json().catch(() => null)
-  if (!response.ok) throw new Error(apiError(payload, `OpenAI analysis failed (${response.status}).`))
+      body: JSON.stringify({
+        model: OPENAI_ANALYSIS_MODEL,
+        messages: [
+          { role: 'system', content: SYSTEM_PROMPT },
+          { role: 'user', content: prompt },
+        ],
+        response_format: {
+          type: 'json_schema',
+          json_schema: {
+            name: 'meeting_analysis',
+            strict: true,
+            schema: ANALYSIS_SCHEMA,
+          },
+        },
+      }),
+    },
+    'OpenAI analysis failed',
+  )
   const content = readOpenAiContent(payload)
   if (!content) throw new Error('OpenAI returned an empty analysis.')
   return content
 }
 
 async function groqAnalysis(apiKey: string, prompt: string, signal?: AbortSignal): Promise<string> {
-  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST',
-    signal,
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
+  const payload = await postJson(
+    'https://api.groq.com/openai/v1/chat/completions',
+    {
+      method: 'POST',
+      signal,
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: GROQ_ANALYSIS_MODEL,
+        temperature: 0.2,
+        messages: [
+          { role: 'system', content: `${SYSTEM_PROMPT}\n\nSchema:\n${JSON.stringify(ANALYSIS_SCHEMA)}` },
+          { role: 'user', content: prompt },
+        ],
+        response_format: { type: 'json_object' },
+      }),
     },
-    body: JSON.stringify({
-      model: GROQ_ANALYSIS_MODEL,
-      temperature: 0.2,
-      messages: [
-        { role: 'system', content: `${SYSTEM_PROMPT}\n\nSchema:\n${JSON.stringify(ANALYSIS_SCHEMA)}` },
-        { role: 'user', content: prompt },
-      ],
-      response_format: { type: 'json_object' },
-    }),
-  })
-  const payload: unknown = await response.json().catch(() => null)
-  if (!response.ok) throw new Error(apiError(payload, `Groq analysis failed (${response.status}).`))
+    'Groq analysis failed',
+  )
   const content = readOpenAiContent(payload)
   if (!content) throw new Error('Groq returned an empty analysis.')
   return content
 }
 
 async function geminiAnalysis(apiKey: string, prompt: string, signal?: AbortSignal): Promise<string> {
-  const response = await fetch(
+  const payload = await postJson(
     `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_ANALYSIS_MODEL}:generateContent`,
     {
       method: 'POST',
@@ -240,9 +301,8 @@ async function geminiAnalysis(apiKey: string, prompt: string, signal?: AbortSign
         },
       }),
     },
+    'Gemini analysis failed',
   )
-  const payload: unknown = await response.json().catch(() => null)
-  if (!response.ok) throw new Error(apiError(payload, `Gemini analysis failed (${response.status}).`))
   const text = readGeminiText(payload)
   if (!text) throw new Error('Gemini returned an empty analysis.')
   return text
@@ -423,6 +483,90 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 function asArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : []
+}
+
+async function postJson(url: string, init: RequestInit, label: string): Promise<unknown> {
+  let waits = 0
+  for (;;) {
+    const response = await fetch(url, init)
+    if (response.status === 429 && waits < 5) {
+      await delay(retryDelayMs(waits, response.headers.get('retry-after')))
+      waits += 1
+      continue
+    }
+    const payload: unknown = await response.json().catch(() => null)
+    if (!response.ok) throw new Error(apiError(payload, `${label} (${response.status}).`))
+    return payload
+  }
+}
+
+async function groqPlain(apiKey: string, system: string, user: string, signal?: AbortSignal): Promise<string> {
+  const payload = await postJson(
+    'https://api.groq.com/openai/v1/chat/completions',
+    {
+      method: 'POST',
+      signal,
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: GROQ_ANALYSIS_MODEL,
+        temperature: 0.2,
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: user },
+        ],
+      }),
+    },
+    'Groq notes failed',
+  )
+  const content = readOpenAiContent(payload)
+  if (!content) throw new Error('Groq returned empty notes.')
+  return content
+}
+
+async function openAiPlain(apiKey: string, system: string, user: string, signal?: AbortSignal): Promise<string> {
+  const payload = await postJson(
+    'https://api.openai.com/v1/chat/completions',
+    {
+      method: 'POST',
+      signal,
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: OPENAI_ANALYSIS_MODEL,
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: user },
+        ],
+      }),
+    },
+    'OpenAI notes failed',
+  )
+  const content = readOpenAiContent(payload)
+  if (!content) throw new Error('OpenAI returned empty notes.')
+  return content
+}
+
+async function geminiPlain(apiKey: string, system: string, user: string, signal?: AbortSignal): Promise<string> {
+  const payload = await postJson(
+    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_ANALYSIS_MODEL}:generateContent`,
+    {
+      method: 'POST',
+      signal,
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: 'user', parts: [{ text: user }] }],
+        generationConfig: { temperature: 0.2 },
+      }),
+    },
+    'Gemini notes failed',
+  )
+  const text = readGeminiText(payload)
+  if (!text) throw new Error('Gemini returned empty notes.')
+  return text
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 function apiError(payload: unknown, fallback: string): string {

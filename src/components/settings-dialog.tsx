@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { BROWSER_MODELS } from '../lib/models.ts'
 import { GEMINI_ANALYSIS_MODEL, GROQ_ANALYSIS_MODEL, OPENAI_ANALYSIS_MODEL } from '../lib/analysis.ts'
+import { GEMINI_AUDIO_MODEL } from '../lib/gemini.ts'
 import type { AnalysisProvider, BrowserModelId, Settings } from '../lib/types.ts'
 import { Button } from './ui/button.tsx'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog.tsx'
@@ -59,6 +60,12 @@ export function SettingsDialog({
             body="whisper-1. Audio is sent to OpenAI."
             onClick={() => onChange({ ...settings, engine: 'openai' })}
           />
+          <EngineCard
+            selected={settings.engine === 'gemini'}
+            title="Gemini"
+            body={`${GEMINI_AUDIO_MODEL}. Long audio is sent in parts, or through the Files API when a part is large.`}
+            onClick={() => onChange({ ...settings, engine: 'gemini' })}
+          />
         </div>
 
         {settings.engine === 'browser' ? (
@@ -95,7 +102,9 @@ export function SettingsDialog({
               body="Faster, a bit less accurate."
               onClick={() => onChange({ ...settings, groqWhisper: 'whisper-large-v3-turbo' })}
             />
-            <p className="text-xs text-soft">Files over 25 MB are split into parts before upload.</p>
+            <p className="text-xs text-soft">
+              Recordings and files over 25 MB are split into about 10-minute parts. A failed part is retried once. A 429 waits and retries.
+            </p>
           </div>
         ) : null}
 
@@ -154,8 +163,15 @@ export function SettingsDialog({
             value={settings.geminiApiKey}
             shown={show === 'gemini'}
             onToggle={() => setShow((current) => (current === 'gemini' ? null : 'gemini'))}
-            onChange={(value) => onChange({ ...settings, geminiApiKey: value.trim() })}
-            hint="Used only if Gemini is the briefing provider."
+            onChange={(value) => {
+              const geminiApiKey = value.trim()
+              onChange({
+                ...settings,
+                geminiApiKey,
+                ...(!geminiApiKey && settings.engine === 'gemini' ? { engine: 'browser' as const } : {}),
+              })
+            }}
+            hint="Used for Gemini transcription and, if selected, the briefing."
           />
         </div>
       </DialogContent>

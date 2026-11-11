@@ -1,8 +1,7 @@
-export const MAX_AUDIO_SECONDS = 10 * 60
-export const MAX_GROQ_AUDIO_SECONDS = 60 * 60
-export const MAX_RECORD_SECONDS = 5 * 60
-export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024
-export const MAX_GROQ_UPLOAD_BYTES = 100 * 1024 * 1024
+export const MAX_AUDIO_SECONDS = 60 * 60
+export const MAX_RECORD_SECONDS = 60 * 60
+export const WARN_RECORD_SECONDS = 55 * 60
+export const MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 export const MIN_AUDIO_SECONDS = 0.45
 export const SAMPLE_RATE = 16_000
 

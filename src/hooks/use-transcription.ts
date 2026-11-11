@@ -8,17 +8,20 @@ import {
 import { analyzeTranscript, hasAnalysisKey } from '../lib/analysis.ts'
 import type { AnalysisPhase } from '../components/analysis-panel.tsx'
 import { friendlyModelError } from '../lib/errors.ts'
+import { transcribeWithGemini } from '../lib/gemini.ts'
 import { transcribeWithGroq } from '../lib/groq.ts'
 import { transcribeWithOpenAI } from '../lib/openai.ts'
+import { WHISPER_WINDOW_SECONDS } from '../lib/parts.ts'
 import { loadSettings, saveSettings } from '../lib/storage.ts'
 import {
   audioProblem,
   fileAcceptError,
   isSilent,
   MAX_AUDIO_SECONDS,
-  MAX_GROQ_AUDIO_SECONDS,
-  MAX_GROQ_UPLOAD_BYTES,
+  MAX_RECORD_SECONDS,
   MAX_UPLOAD_BYTES,
+  MIN_AUDIO_SECONDS,
+  SAMPLE_RATE,
 } from '../lib/text.ts'
 import type { LanguageChoice, Settings, Transcript, WorkerResponse } from '../lib/types.ts'
 
@@ -29,9 +32,11 @@ export type Phase =
 
 export type AudioMeta = {
   url: string
+  urls: string[]
   fileName: string
   durationSec: number
   blob: Blob
+  parts: Blob[]
 }
 
 export type RunResult = {
@@ -41,11 +46,21 @@ export type RunResult = {
   elapsedMs: number
 }
 
+type Capture = {
+  fileName: string
+  durationSec: number
+  pcm: Float32Array | null
+  parts: Blob[]
+  completeParts: boolean
+  heard: boolean
+}
+
 function engineLabel(settings: Settings): string {
   if (settings.engine === 'groq') {
     return settings.groqWhisper === 'whisper-large-v3-turbo' ? 'Groq · Whisper Turbo' : 'Groq · Whisper Large v3'
   }
   if (settings.engine === 'openai') return 'OpenAI · whisper-1'
+  if (settings.engine === 'gemini') return 'Gemini · 2.5 Flash'
   const names = { tiny: 'Tiny', base: 'Base', small: 'Small' } as const
   return `In browser · Whisper ${names[settings.browserModel]}`
 }
@@ -71,9 +86,10 @@ export function useTranscription() {
   const requestRef = useRef(0)
   const abortRef = useRef<AbortController | null>(null)
   const analysisAbortRef = useRef<AbortController | null>(null)
-  const audioUrlRef = useRef<string | null>(null)
+  const audioUrlsRef = useRef<string[]>([])
   const settingsRef = useRef(settings)
   const languageRef = useRef(language)
+  const recordedRef = useRef(0)
   const stopRef = useRef<() => Promise<void>>(async () => {})
 
   useEffect(() => {
@@ -87,7 +103,7 @@ export function useTranscription() {
       workerRef.current?.terminate()
       abortRef.current?.abort()
       analysisAbortRef.current?.abort()
-      if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current)
+      for (const url of audioUrlsRef.current) URL.revokeObjectURL(url)
     }
   }, [])
 
@@ -96,8 +112,9 @@ export function useTranscription() {
     const started = Date.now()
     const timer = window.setInterval(() => {
       const seconds = (Date.now() - started) / 1000
+      recordedRef.current = seconds
       setRecordedSeconds(seconds)
-      if (seconds >= 5 * 60) void stopRef.current()
+      if (seconds >= MAX_RECORD_SECONDS) void stopRef.current()
     }, 200)
     return () => window.clearInterval(timer)
   }, [phase.type])
@@ -108,11 +125,12 @@ export function useTranscription() {
     saveSettings(next)
   }
 
-  function rememberAudio(blob: Blob, fileName: string, durationSec: number) {
-    if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current)
-    const url = URL.createObjectURL(blob)
-    audioUrlRef.current = url
-    setAudio({ url, fileName, durationSec, blob })
+  function rememberAudio(parts: Blob[], fileName: string, durationSec: number) {
+    for (const url of audioUrlsRef.current) URL.revokeObjectURL(url)
+    const urls = parts.map((part) => URL.createObjectURL(part))
+    audioUrlsRef.current = urls
+    const blob = parts.length === 1 ? parts[0]! : new Blob(parts, { type: parts[0]?.type || 'audio/webm' })
+    setAudio({ url: urls[0] ?? '', urls, fileName, durationSec, blob, parts })
   }
 
   function cancel() {
@@ -137,13 +155,17 @@ export function useTranscription() {
     analysisAbortRef.current?.abort()
     const controller = new AbortController()
     analysisAbortRef.current = controller
-    setAnalysis({ status: 'loading' })
+    setAnalysis({ status: 'loading', label: 'Reading the transcript…' })
     try {
       const report = await analyzeTranscript({
         englishText: text,
         settings: current,
         meetingDate: new Date(),
         signal: controller.signal,
+        onProgress: (label) => {
+          if (id !== requestRef.current) return
+          setAnalysis({ status: 'loading', label })
+        },
       })
       if (id !== requestRef.current) return
       setAnalysis({ status: 'ready', report })
@@ -153,18 +175,32 @@ export function useTranscription() {
     }
   }
 
-  async function runWithPcm(pcm: Float32Array, blob: Blob, fileName: string) {
-    const durationSec = pcm.length / 16_000
-    rememberAudio(blob, fileName, durationSec)
-    const currentSettings = settingsRef.current
-    const maxSeconds = currentSettings.engine === 'groq' ? MAX_GROQ_AUDIO_SECONDS : MAX_AUDIO_SECONDS
-    const problem = audioProblem(pcm.length, maxSeconds)
-    if (problem) {
-      setError(problem)
+  async function runCapture(capture: Capture) {
+    const durationSec = capture.durationSec || (capture.pcm ? capture.pcm.length / SAMPLE_RATE : 0)
+    rememberAudio(capture.parts, capture.fileName, durationSec)
+    if (capture.parts.length === 0 || durationSec < MIN_AUDIO_SECONDS) {
+      setError('That clip is too short. Give it at least half a second of speech.')
       setPhase({ type: 'idle' })
       return
     }
-    if (isSilent(pcm)) {
+    if (durationSec > MAX_AUDIO_SECONDS + 1) {
+      setError('That clip is longer than 60 minutes. Trim it and try again.')
+      setPhase({ type: 'idle' })
+      return
+    }
+    if (capture.pcm) {
+      const problem = audioProblem(capture.pcm.length, MAX_AUDIO_SECONDS)
+      if (problem) {
+        setError(problem)
+        setPhase({ type: 'idle' })
+        return
+      }
+      if (isSilent(capture.pcm)) {
+        setError('No speech was picked up. Check the microphone level, or try another file.')
+        setPhase({ type: 'idle' })
+        return
+      }
+    } else if (!capture.heard) {
       setError('No speech was picked up. Check the microphone level, or try another file.')
       setPhase({ type: 'idle' })
       return
@@ -179,18 +215,21 @@ export function useTranscription() {
     setAnalysis({ status: 'hidden' })
     setPhase({ type: 'working', label: 'Starting…', progress: null })
     const started = performance.now()
+    const file = capture.parts[0] ?? new Blob()
 
     try {
       const transcript =
         current.engine === 'openai'
-          ? await runOpenAI(blob, fileName, pcm, durationSec, choice, id)
+          ? await runOpenAI(file, capture, durationSec, choice, id)
           : current.engine === 'groq'
-            ? await runGroq(blob, fileName, pcm, durationSec, choice, id)
-            : await runBrowser(pcm, current, choice, id)
+            ? await runGroq(file, capture, durationSec, choice, id)
+            : current.engine === 'gemini'
+              ? await runGemini(file, capture, durationSec, choice, id)
+              : await runBrowser(capture, durationSec, current, choice, id)
       if (id !== requestRef.current) return
       setResult({
         transcript,
-        fileName,
+        fileName: capture.fileName,
         engineLabel: engineLabel(current),
         elapsedMs: performance.now() - started,
       })
@@ -204,92 +243,145 @@ export function useTranscription() {
     }
   }
 
-  function runGroq(
-    blob: Blob,
-    fileName: string,
-    pcm: Float32Array,
-    durationSec: number,
-    choice: LanguageChoice,
-    id: number,
-  ) {
+  function statusFor(id: number) {
+    return (label: string) => {
+      if (id !== requestRef.current) return
+      setPhase({ type: 'working', label, progress: null })
+    }
+  }
+
+  function runGroq(file: Blob, capture: Capture, durationSec: number, choice: LanguageChoice, id: number) {
     const controller = new AbortController()
     abortRef.current = controller
     return transcribeWithGroq({
-      file: blob,
-      filename: fileName,
-      pcm,
+      file,
+      filename: capture.fileName,
+      pcm: capture.pcm,
+      slices: capture.completeParts ? capture.parts : undefined,
+      completeParts: capture.completeParts,
       apiKey: settingsRef.current.groqApiKey,
       model: settingsRef.current.groqWhisper,
       language: choice,
-      durationSec: durationSec || pcm.length / 16_000,
+      durationSec,
       signal: controller.signal,
-      onStatus: (label) => {
-        if (id !== requestRef.current) return
-        setPhase({ type: 'working', label, progress: null })
-      },
+      onStatus: statusFor(id),
     })
   }
 
-  function runOpenAI(
-    blob: Blob,
-    fileName: string,
-    pcm: Float32Array,
-    durationSec: number,
-    choice: LanguageChoice,
-    id: number,
-  ) {
+  function runOpenAI(file: Blob, capture: Capture, durationSec: number, choice: LanguageChoice, id: number) {
     const controller = new AbortController()
     abortRef.current = controller
     return transcribeWithOpenAI({
-      file: blob,
-      filename: fileName,
+      file,
+      filename: capture.fileName,
+      pcm: capture.pcm,
+      slices: capture.completeParts ? capture.parts : undefined,
+      completeParts: capture.completeParts,
       apiKey: settingsRef.current.openaiApiKey,
       language: choice,
-      durationSec: durationSec || pcm.length / 16_000,
+      durationSec,
       signal: controller.signal,
-      onStatus: (label) => {
-        if (id !== requestRef.current) return
-        setPhase({ type: 'working', label, progress: null })
-      },
+      onStatus: statusFor(id),
+    })
+  }
+
+  function runGemini(file: Blob, capture: Capture, durationSec: number, choice: LanguageChoice, id: number) {
+    const controller = new AbortController()
+    abortRef.current = controller
+    return transcribeWithGemini({
+      file,
+      filename: capture.fileName,
+      pcm: capture.pcm,
+      slices: capture.completeParts ? capture.parts : undefined,
+      completeParts: capture.completeParts,
+      apiKey: settingsRef.current.geminiApiKey,
+      language: choice,
+      durationSec,
+      signal: controller.signal,
+      onStatus: statusFor(id),
     })
   }
 
   function runBrowser(
-    pcm: Float32Array,
+    capture: Capture,
+    durationSec: number,
     current: Settings,
     choice: LanguageChoice,
     id: number,
   ): Promise<Transcript> {
     const worker = workerRef.current ?? new Worker(new URL('../workers/whisper.worker.ts', import.meta.url), { type: 'module' })
     workerRef.current = worker
-    const copy = new Float32Array(pcm)
     return new Promise((resolve, reject) => {
+      let waiter: { resolve: () => void; reject: (error: Error) => void } | null = null
+      const fail = (message: string) => {
+        const error = new Error(message)
+        waiter?.reject(error)
+        waiter = null
+        reject(error)
+      }
       worker.onerror = () => {
         workerRef.current?.terminate()
         workerRef.current = null
-        reject(new Error('The speech engine hit a browser error. Try again, or pick a smaller model in Settings.'))
+        fail('The speech engine hit a browser error. Try again, or pick a smaller model in Settings.')
       }
       worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
         const data = event.data
         if (data.id !== id || data.id !== requestRef.current) return
         if (data.type === 'status') {
           setPhase({ type: 'working', label: data.label, progress: data.progress })
+        } else if (data.type === 'ack') {
+          waiter?.resolve()
+          waiter = null
         } else if (data.type === 'result') {
           resolve(data.transcript)
         } else {
-          reject(new Error(data.message))
+          fail(data.message)
         }
       }
-      worker.postMessage(
-        {
-          id,
-          type: 'transcribe',
-          model: current.browserModel,
-          audio: copy,
-          language: choice,
-        },
-        [copy.buffer],
-      )
+      const arm = () =>
+        new Promise<void>((resolveAck, rejectAck) => {
+          waiter = { resolve: resolveAck, reject: rejectAck }
+        })
+      void (async () => {
+        const ready = arm()
+        worker.postMessage({ id, type: 'begin', model: current.browserModel, language: choice, durationSec })
+        await ready
+        let index = 0
+        const windowSamples = WHISPER_WINDOW_SECONDS * SAMPLE_RATE
+        const total = capture.pcm
+          ? Math.max(1, Math.ceil(capture.pcm.length / windowSamples))
+          : Math.max(1, Math.ceil(durationSec / WHISPER_WINDOW_SECONDS))
+        const feed = async (pcm: Float32Array, baseOffset: number) => {
+          const size = WHISPER_WINDOW_SECONDS * SAMPLE_RATE
+          for (let start = 0; start < pcm.length; start += size) {
+            if (id !== requestRef.current) return
+            const view = pcm.subarray(start, Math.min(pcm.length, start + size))
+            const copy = new Float32Array(view)
+            const next = arm()
+            worker.postMessage(
+              { id, type: 'window', audio: copy, index, total, offsetSec: baseOffset + start / SAMPLE_RATE },
+              [copy.buffer],
+            )
+            index += 1
+            await next
+          }
+        }
+        if (capture.pcm) {
+          await feed(capture.pcm, 0)
+        } else {
+          let base = 0
+          for (const part of capture.parts) {
+            if (id !== requestRef.current) return
+            const pcm = await decodeFileTo16k(part)
+            await feed(pcm, base)
+            base += pcm.length / SAMPLE_RATE
+          }
+        }
+        if (id !== requestRef.current) return
+        worker.postMessage({ id, type: 'finish' })
+      })().catch((caught: unknown) => {
+        if (!isAbort(caught)) fail(caught instanceof Error ? caught.message : 'The speech model stopped.')
+      })
     })
   }
 
@@ -301,6 +393,7 @@ export function useTranscription() {
     try {
       await recorder.start(setLevel)
       recorderRef.current = recorder
+      recordedRef.current = 0
       setRecordedSeconds(0)
       setPhase({ type: 'recording' })
     } catch (caught) {
@@ -318,7 +411,15 @@ export function useTranscription() {
     setPhase({ type: 'working', label: 'Finishing the recording…', progress: null })
     try {
       const captured = await recorder.stop()
-      await runWithPcm(captured.pcm, captured.wav, 'recording.wav')
+      const extension = captured.mime.includes('mp4') ? 'm4a' : captured.mime.includes('ogg') ? 'ogg' : 'webm'
+      await runCapture({
+        fileName: `recording.${extension}`,
+        durationSec: Math.min(recordedRef.current, MAX_RECORD_SECONDS),
+        pcm: null,
+        parts: captured.parts,
+        completeParts: true,
+        heard: captured.heard,
+      })
     } catch (caught) {
       setPhase({ type: 'idle' })
       setError(micErrorMessage(caught))
@@ -339,8 +440,7 @@ export function useTranscription() {
 
   async function takeFile(file: File) {
     if (phase.type === 'recording' || phase.type === 'working') return
-    const maxBytes = settingsRef.current.engine === 'groq' ? MAX_GROQ_UPLOAD_BYTES : MAX_UPLOAD_BYTES
-    const problem = fileAcceptError(file, maxBytes)
+    const problem = fileAcceptError(file, MAX_UPLOAD_BYTES)
     if (problem) {
       setError(problem)
       return
@@ -349,7 +449,14 @@ export function useTranscription() {
     setError(null)
     try {
       const pcm = await decodeFileTo16k(file)
-      await runWithPcm(pcm, file, file.name)
+      await runCapture({
+        fileName: file.name,
+        durationSec: pcm.length / SAMPLE_RATE,
+        pcm,
+        parts: [file],
+        completeParts: false,
+        heard: true,
+      })
     } catch (caught) {
       setPhase({ type: 'idle' })
       setError(decodeErrorMessage(caught))
@@ -365,7 +472,14 @@ export function useTranscription() {
       if (!response.ok) throw new Error('The sample clip could not be loaded.')
       const blob = await response.blob()
       const pcm = await decodeFileTo16k(blob)
-      await runWithPcm(pcm, blob, fileName)
+      await runCapture({
+        fileName,
+        durationSec: pcm.length / SAMPLE_RATE,
+        pcm,
+        parts: [blob],
+        completeParts: false,
+        heard: true,
+      })
     } catch (caught) {
       setPhase({ type: 'idle' })
       setError(decodeErrorMessage(caught))

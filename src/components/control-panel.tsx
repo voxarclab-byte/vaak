@@ -3,7 +3,7 @@ import { useRef, useState } from 'react'
 import type { ChangeEvent, DragEvent } from 'react'
 import { Button } from './ui/button.tsx'
 import { SAMPLES } from '../lib/samples.ts'
-import { formatClock } from '../lib/text.ts'
+import { formatClock, MAX_RECORD_SECONDS, WARN_RECORD_SECONDS } from '../lib/text.ts'
 import type { LanguageChoice, Settings } from '../lib/types.ts'
 import type { AudioMeta, Phase } from '../hooks/use-transcription.ts'
 
@@ -43,6 +43,8 @@ export function ControlPanel({
   const [dragOver, setDragOver] = useState(false)
   const busy = phase.type === 'working'
   const recording = phase.type === 'recording'
+  const nearLimit = recording && recordedSeconds >= WARN_RECORD_SECONDS
+  const clock = formatClock(Math.min(recordedSeconds, MAX_RECORD_SECONDS))
 
   function onDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault()
@@ -98,10 +100,19 @@ export function ControlPanel({
         >
           {busy ? <LoaderCircle className="h-7 w-7 animate-spin" /> : recording ? <Square className="h-7 w-7" /> : <Mic className="h-8 w-8" />}
         </button>
-        <p className="mt-3 text-sm font-medium text-ink" aria-live="polite">
-          {recording ? formatClock(recordedSeconds) : busy ? 'Working' : 'Record'}
+        <p
+          className={`mt-3 font-medium tabular-nums ${nearLimit ? 'text-lg text-clay-deep' : 'text-ink'} ${recording ? 'text-lg' : 'text-sm'}`}
+          aria-live="polite"
+        >
+          {recording ? `${clock} / ${formatClock(MAX_RECORD_SECONDS)}` : busy ? 'Working' : 'Record'}
         </p>
-        <p className="text-xs text-soft">{recording ? 'Tap to stop · 5:00 max' : 'Up to 5 minutes'}</p>
+        <p className={`max-w-[16rem] text-center text-xs ${nearLimit ? 'font-medium text-clay-deep' : 'text-soft'}`}>
+          {nearLimit
+            ? 'About to hit 60:00. Recording stops and keeps the audio.'
+            : recording
+              ? 'Keep this tab in front. The screen stays awake when the browser allows it.'
+              : 'Up to 60:00'}
+        </p>
         {recording ? (
           <div className="mt-3 h-1.5 w-40 overflow-hidden rounded-full bg-mist">
             <div className="h-full rounded-full bg-clay transition-[width]" style={{ width: `${Math.round(level * 100)}%` }} />
@@ -140,9 +151,7 @@ export function ControlPanel({
         />
       </div>
 
-      {audio ? (
-        <audio key={audio.url} className="mt-4 w-full" controls autoPlay src={audio.url} preload="metadata" />
-      ) : null}
+      {audio ? <RecordingPlayback key={audio.urls[0] ?? audio.fileName} urls={audio.urls} /> : null}
 
       <div className="mt-6">
         <p className="text-xs font-medium tracking-[0.16em] text-soft uppercase">Try a sample</p>
@@ -164,10 +173,12 @@ export function ControlPanel({
 
       <p className="mt-5 text-xs leading-relaxed text-soft">
         {settings.engine === 'browser'
-          ? 'Audio stays on this device. The first run downloads Whisper from Hugging Face and caches it here.'
+          ? 'Audio stays on this device. An hour is processed in 30-second steps and can take a long time. The first run downloads Whisper.'
           : settings.engine === 'groq'
-            ? 'Audio is sent to Groq Whisper. Files over 25 MB are sent in parts. Your key stays in this browser.'
-            : 'This mode sends the audio to OpenAI. Your key stays in this browser.'}
+            ? 'Audio is sent to Groq in about 10-minute parts, each under 25 MB. A failed part is retried. Your key stays in this browser.'
+            : settings.engine === 'gemini'
+              ? 'Audio is sent to Gemini in parts. Longer parts use the Files API. Your key stays in this browser.'
+              : 'Audio is sent to OpenAI in about 10-minute parts, each under 25 MB. Your key stays in this browser.'}
       </p>
       {busy ? (
         <Button className="mt-3 w-full" variant="ghost" onClick={cancel}>
@@ -175,5 +186,31 @@ export function ControlPanel({
         </Button>
       ) : null}
     </section>
+  )
+}
+
+function RecordingPlayback({ urls }: { urls: string[] }) {
+  const [index, setIndex] = useState(0)
+  const src = urls[index]
+  if (!src) return null
+  return (
+    <div className="mt-4">
+      <audio
+        key={src}
+        className="w-full"
+        controls
+        autoPlay
+        src={src}
+        preload="metadata"
+        onEnded={() => {
+          if (index < urls.length - 1) setIndex(index + 1)
+        }}
+      />
+      {urls.length > 1 ? (
+        <p className="mt-1 text-xs text-soft">
+          Playback part {index + 1} of {urls.length}
+        </p>
+      ) : null}
+    </div>
   )
 }

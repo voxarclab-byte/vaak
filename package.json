@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "tsx scripts/export.test.ts && tsx scripts/analysis.test.ts",
+    "test": "tsx scripts/export.test.ts && tsx scripts/analysis.test.ts && tsx scripts/long-audio.test.ts",
     "check:samples": "tsx scripts/check-samples.ts"
   },
   "dependencies": {

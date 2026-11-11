@@ -34,7 +34,10 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const needsKey =
     (app.settings.engine === 'openai' && !app.settings.openaiApiKey.trim()) ||
-    (app.settings.engine === 'groq' && !app.settings.groqApiKey.trim())
+    (app.settings.engine === 'groq' && !app.settings.groqApiKey.trim()) ||
+    (app.settings.engine === 'gemini' && !app.settings.geminiApiKey.trim())
+  const keyHint =
+    app.settings.engine === 'groq' ? 'Groq · add a key' : app.settings.engine === 'gemini' ? 'Gemini · add a key' : 'OpenAI · add a key'
 
   return (
     <div className="min-h-svh">
@@ -55,7 +58,7 @@ export default function App() {
                 needsKey ? 'border-clay/40 text-clay-deep' : 'border-line bg-card text-soft'
               }`}
             >
-              {needsKey ? (app.settings.engine === 'groq' ? 'Groq · add a key' : 'OpenAI · add a key') : app.engineLabel}
+              {needsKey ? keyHint : app.engineLabel}
             </span>
             <Button variant="outline" size="icon" aria-label="Settings" onClick={() => setSettingsOpen(true)}>
               <Settings className="h-4 w-4" />
@@ -93,8 +96,8 @@ export default function App() {
       </main>
 
       <footer className="no-print mx-auto max-w-6xl px-4 pb-8 text-xs leading-relaxed text-soft lg:px-6">
-        Vaak transcribes in the browser with no key. A Groq key uses hosted Whisper Large v3 for stronger Hindi and
-        Tamil, then writes a short expert briefing. Keys stay in this browser.
+        Vaak records up to 60 minutes. With no key, Whisper runs in this browser in 30-second steps. A Groq key uses
+        hosted Whisper and writes a short expert briefing. Keys stay in this browser.
       </footer>
 
       <SettingsDialog

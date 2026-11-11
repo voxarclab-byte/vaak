@@ -10,7 +10,7 @@ import { Progress } from './ui/progress.tsx'
 export type AnalysisPhase =
   | { status: 'hidden' }
   | { status: 'needs-key' }
-  | { status: 'loading' }
+  | { status: 'loading'; label?: string }
   | { status: 'error'; message: string }
   | { status: 'ready'; report: MeetingReport }
 
@@ -77,7 +77,7 @@ export function AnalysisBlock({
       </div>
       {phase.status === 'loading' ? (
         <div className="mt-3">
-          <p className="text-sm text-ink">Reading the transcript for terms, tasks, and a rating…</p>
+          <p className="text-sm text-ink">{phase.label || 'Reading the transcript for terms, tasks, and a rating…'}</p>
           <Progress className="mt-3" value={null} />
         </div>
       ) : null}
