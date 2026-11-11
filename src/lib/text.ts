@@ -1,6 +1,8 @@
 export const MAX_AUDIO_SECONDS = 10 * 60
+export const MAX_GROQ_AUDIO_SECONDS = 60 * 60
 export const MAX_RECORD_SECONDS = 5 * 60
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+export const MAX_GROQ_UPLOAD_BYTES = 100 * 1024 * 1024
 export const MIN_AUDIO_SECONDS = 0.45
 export const SAMPLE_RATE = 16_000
 
@@ -25,13 +27,14 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(0)} MB`
 }
 
-export function audioProblem(sampleCount: number): string | null {
+export function audioProblem(sampleCount: number, maxSeconds = MAX_AUDIO_SECONDS): string | null {
   const seconds = sampleCount / SAMPLE_RATE
   if (sampleCount < 160 || seconds < MIN_AUDIO_SECONDS) {
     return 'That clip is too short. Give it at least half a second of speech.'
   }
-  if (seconds > MAX_AUDIO_SECONDS) {
-    return 'That clip is longer than 10 minutes. Trim it and try again — in-browser transcription is much slower than realtime.'
+  if (seconds > maxSeconds) {
+    const minutes = Math.round(maxSeconds / 60)
+    return `That clip is longer than ${minutes} minutes. Trim it and try again.`
   }
   return null
 }
@@ -45,10 +48,11 @@ export function isSilent(pcm: Float32Array): boolean {
   return peak < 0.002
 }
 
-export function fileAcceptError(file: File): string | null {
+export function fileAcceptError(file: File, maxBytes = MAX_UPLOAD_BYTES): string | null {
   if (file.size <= 0) return 'That file is empty.'
-  if (file.size > MAX_UPLOAD_BYTES) {
-    return 'That file is over 25 MB. Export a smaller clip and try again.'
+  if (file.size > maxBytes) {
+    const mb = Math.round(maxBytes / (1024 * 1024))
+    return `That file is over ${mb} MB. Export a smaller clip and try again.`
   }
   const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
   const mimeOk = file.type.startsWith('audio/') || file.type === 'video/webm'

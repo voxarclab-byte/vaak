@@ -32,11 +32,13 @@ function Mark() {
 export default function App() {
   const app = useTranscription()
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const needsKey = app.settings.engine === 'openai' && !app.settings.openaiApiKey.trim()
+  const needsKey =
+    (app.settings.engine === 'openai' && !app.settings.openaiApiKey.trim()) ||
+    (app.settings.engine === 'groq' && !app.settings.groqApiKey.trim())
 
   return (
     <div className="min-h-svh">
-      <header className="border-b border-line/80">
+      <header className="no-print border-b border-line/80">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-4 lg:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <Mark />
@@ -53,7 +55,7 @@ export default function App() {
                 needsKey ? 'border-clay/40 text-clay-deep' : 'border-line bg-card text-soft'
               }`}
             >
-              {needsKey ? 'OpenAI · add a key' : app.engineLabel}
+              {needsKey ? (app.settings.engine === 'groq' ? 'Groq · add a key' : 'OpenAI · add a key') : app.engineLabel}
             </span>
             <Button variant="outline" size="icon" aria-label="Settings" onClick={() => setSettingsOpen(true)}>
               <Settings className="h-4 w-4" />
@@ -76,13 +78,23 @@ export default function App() {
           loadSample={(file, name) => void app.loadSample(file, name)}
           cancel={app.cancel}
         />
-        <TranscriptPanel phase={app.phase} error={app.error} result={app.result} />
+        <TranscriptPanel
+          phase={app.phase}
+          error={app.error}
+          result={app.result}
+          analysis={app.analysis}
+          sampleMode={app.sampleMode}
+          settings={app.settings}
+          onRunAnalysis={app.runAnalysis}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onShowSample={app.showSampleReport}
+          onHideSample={app.hideSampleReport}
+        />
       </main>
 
-      <footer className="mx-auto max-w-6xl px-4 pb-8 text-xs leading-relaxed text-soft lg:px-6">
-        Vaak uses Whisper Small in the browser by default. Hindi and Tamil are translated into English; the original
-        wording stays beside it. Switch to OpenAI in settings if a clip needs a stronger pass — nothing here is
-        hardcoded to a secret.
+      <footer className="no-print mx-auto max-w-6xl px-4 pb-8 text-xs leading-relaxed text-soft lg:px-6">
+        Vaak transcribes in the browser with no key. A Groq key uses hosted Whisper Large v3 for stronger Hindi and
+        Tamil, then writes a short expert briefing. Keys stay in this browser.
       </footer>
 
       <SettingsDialog

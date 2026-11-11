@@ -1,10 +1,12 @@
 import { Copy, Download } from 'lucide-react'
 import { toast } from 'sonner'
+import { SAMPLE_TRANSCRIPT, sampleReport } from '../lib/analysis.ts'
 import { Button } from './ui/button.tsx'
+import { AnalysisBlock, type AnalysisPhase } from './analysis-panel.tsx'
 import { Progress } from './ui/progress.tsx'
 import { segmentsOrWhole, textsMatch, toSrt, toTxt } from '../lib/export.ts'
 import { formatClock, formatStamp } from '../lib/text.ts'
-import type { Transcript } from '../lib/types.ts'
+import type { Settings, Transcript } from '../lib/types.ts'
 import type { Phase, RunResult } from '../hooks/use-transcription.ts'
 
 function download(filename: string, contents: string) {
@@ -53,13 +55,27 @@ export function TranscriptPanel({
   phase,
   error,
   result,
+  analysis,
+  sampleMode,
+  settings,
+  onRunAnalysis,
+  onOpenSettings,
+  onShowSample,
+  onHideSample,
 }: {
   phase: Phase
   error: string | null
   result: RunResult | null
+  analysis: AnalysisPhase
+  sampleMode: boolean
+  settings: Settings
+  onRunAnalysis: () => void
+  onOpenSettings: () => void
+  onShowSample: () => void
+  onHideSample: () => void
 }) {
   return (
-    <section className="min-w-0 rounded-3xl border border-line bg-card p-5 shadow-card sm:p-7">
+    <section className="print-root min-w-0 rounded-3xl border border-line bg-card p-5 shadow-card sm:p-7">
       {phase.type === 'working' ? (
         <div className="mb-6">
           <p className="text-sm text-ink" aria-live="polite">
@@ -80,12 +96,25 @@ export function TranscriptPanel({
         </p>
       ) : null}
 
-      {result ? <ResultView result={result} /> : phase.type !== 'working' && !error ? <EmptyState /> : null}
+      {sampleMode ? (
+        <SampleView onHide={onHideSample} />
+      ) : result ? (
+        <ResultView
+          result={result}
+          analysis={analysis}
+          settings={settings}
+          onRunAnalysis={onRunAnalysis}
+          onOpenSettings={onOpenSettings}
+          onShowSample={onShowSample}
+        />
+      ) : phase.type !== 'working' && !error ? (
+        <EmptyState onShowSample={onShowSample} />
+      ) : null}
     </section>
   )
 }
 
-function EmptyState() {
+function EmptyState({ onShowSample }: { onShowSample: () => void }) {
   return (
     <div className="flex min-h-72 flex-col justify-center">
       <p className="text-xs font-medium tracking-[0.16em] text-soft uppercase">Transcript</p>
@@ -94,11 +123,28 @@ function EmptyState() {
         Record a few seconds, drop in an audio file, or play a sample. English is transcribed as spoken.
         Hindi and Tamil are translated into English, with the original wording kept beside it.
       </p>
+      <Button className="no-print mt-4 w-fit" variant="outline" size="sm" onClick={onShowSample}>
+        Preview a sample briefing
+      </Button>
     </div>
   )
 }
 
-function ResultView({ result }: { result: RunResult }) {
+function ResultView({
+  result,
+  analysis,
+  settings,
+  onRunAnalysis,
+  onOpenSettings,
+  onShowSample,
+}: {
+  result: RunResult
+  analysis: AnalysisPhase
+  settings: Settings
+  onRunAnalysis: () => void
+  onOpenSettings: () => void
+  onShowSample: () => void
+}) {
   const { transcript } = result
   const same = textsMatch(transcript.originalText, transcript.englishText)
   const supported = ['en', 'hi', 'ta'].includes(transcript.languageCode) || transcript.codeMix != null
@@ -171,7 +217,7 @@ function ResultView({ result }: { result: RunResult }) {
         </div>
       )}
 
-      <div className="mt-6 flex flex-wrap gap-2">
+      <div className="no-print mt-6 flex flex-wrap gap-2">
         <Button
           variant="outline"
           size="sm"
@@ -231,6 +277,58 @@ function ResultView({ result }: { result: RunResult }) {
           </ol>
         </details>
       ) : null}
+      <AnalysisBlock
+        phase={analysis}
+        settings={settings}
+        englishText={transcript.englishText}
+        originalText={transcript.originalText}
+        sameText={same}
+        languageName={transcript.languageName}
+        fileName={result.fileName}
+        onRun={onRunAnalysis}
+        onOpenSettings={onOpenSettings}
+        onShowSample={onShowSample}
+      />
+    </div>
+  )
+}
+
+function SampleView({ onHide }: { onHide: () => void }) {
+  const report = sampleReport(new Date())
+  return (
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="rounded-full bg-mist px-3 py-1 text-xs font-medium text-ink">Sample · Hinglish tech sync</span>
+        <Button className="no-print" size="sm" variant="ghost" onClick={onHide}>
+          Close sample
+        </Button>
+      </div>
+      <h2 className="mt-4 text-xs font-medium tracking-[0.16em] text-soft uppercase">English</h2>
+      <p className="english-text mt-2 text-ink">{SAMPLE_TRANSCRIPT.englishText}</p>
+      <div className="mt-4 rounded-2xl border border-line bg-paper/70 px-4 py-3">
+        <h3 className="text-xs font-medium tracking-[0.16em] text-soft uppercase">Original · Hinglish</h3>
+        <p className="transcript-text mt-2 text-sm text-ink">{SAMPLE_TRANSCRIPT.originalText}</p>
+      </div>
+      <AnalysisBlock
+        phase={{ status: 'ready', report }}
+        settings={{
+          engine: 'browser',
+          browserModel: 'small',
+          openaiApiKey: '',
+          groqApiKey: '',
+          groqWhisper: 'whisper-large-v3',
+          analysisProvider: 'groq',
+          geminiApiKey: '',
+        }}
+        englishText={SAMPLE_TRANSCRIPT.englishText}
+        originalText={SAMPLE_TRANSCRIPT.originalText}
+        sameText={false}
+        languageName="Hinglish"
+        fileName={SAMPLE_TRANSCRIPT.fileName}
+        onRun={() => undefined}
+        onOpenSettings={() => undefined}
+        onShowSample={() => undefined}
+      />
     </div>
   )
 }

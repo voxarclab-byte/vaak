@@ -1,6 +1,8 @@
 export type LanguageChoice = 'auto' | 'en' | 'hi' | 'ta'
 export type BrowserModelId = 'tiny' | 'base' | 'small'
-export type EngineId = 'browser' | 'openai'
+export type EngineId = 'browser' | 'openai' | 'groq'
+export type AnalysisProvider = 'groq' | 'openai' | 'gemini'
+export type GroqWhisperModel = 'whisper-large-v3' | 'whisper-large-v3-turbo'
 export type CodeMix = 'hinglish' | 'tanglish' | null
 export type LanguageSource = 'manual' | 'detected' | 'code-mix'
 
@@ -26,6 +28,10 @@ export type Settings = {
   engine: EngineId
   browserModel: BrowserModelId
   openaiApiKey: string
+  groqApiKey: string
+  groqWhisper: GroqWhisperModel
+  analysisProvider: AnalysisProvider
+  geminiApiKey: string
 }
 
 export type WorkerStatus = {

@@ -5,10 +5,21 @@ import {
   MicRecorder,
   micErrorMessage,
 } from '../lib/audio.ts'
+import { analyzeTranscript, hasAnalysisKey } from '../lib/analysis.ts'
+import type { AnalysisPhase } from '../components/analysis-panel.tsx'
 import { friendlyModelError } from '../lib/errors.ts'
+import { transcribeWithGroq } from '../lib/groq.ts'
 import { transcribeWithOpenAI } from '../lib/openai.ts'
 import { loadSettings, saveSettings } from '../lib/storage.ts'
-import { audioProblem, fileAcceptError, isSilent } from '../lib/text.ts'
+import {
+  audioProblem,
+  fileAcceptError,
+  isSilent,
+  MAX_AUDIO_SECONDS,
+  MAX_GROQ_AUDIO_SECONDS,
+  MAX_GROQ_UPLOAD_BYTES,
+  MAX_UPLOAD_BYTES,
+} from '../lib/text.ts'
 import type { LanguageChoice, Settings, Transcript, WorkerResponse } from '../lib/types.ts'
 
 export type Phase =
@@ -31,6 +42,9 @@ export type RunResult = {
 }
 
 function engineLabel(settings: Settings): string {
+  if (settings.engine === 'groq') {
+    return settings.groqWhisper === 'whisper-large-v3-turbo' ? 'Groq · Whisper Turbo' : 'Groq · Whisper Large v3'
+  }
   if (settings.engine === 'openai') return 'OpenAI · whisper-1'
   const names = { tiny: 'Tiny', base: 'Base', small: 'Small' } as const
   return `In browser · Whisper ${names[settings.browserModel]}`
@@ -47,6 +61,8 @@ export function useTranscription() {
   const [error, setError] = useState<string | null>(null)
   const [audio, setAudio] = useState<AudioMeta | null>(null)
   const [result, setResult] = useState<RunResult | null>(null)
+  const [analysis, setAnalysis] = useState<AnalysisPhase>({ status: 'hidden' })
+  const [sampleMode, setSampleMode] = useState(false)
   const [recordedSeconds, setRecordedSeconds] = useState(0)
   const [level, setLevel] = useState(0)
 
@@ -54,6 +70,7 @@ export function useTranscription() {
   const workerRef = useRef<Worker | null>(null)
   const requestRef = useRef(0)
   const abortRef = useRef<AbortController | null>(null)
+  const analysisAbortRef = useRef<AbortController | null>(null)
   const audioUrlRef = useRef<string | null>(null)
   const settingsRef = useRef(settings)
   const languageRef = useRef(language)
@@ -69,6 +86,7 @@ export function useTranscription() {
       recorderRef.current?.cancel()
       workerRef.current?.terminate()
       abortRef.current?.abort()
+      analysisAbortRef.current?.abort()
       if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current)
     }
   }, [])
@@ -100,15 +118,47 @@ export function useTranscription() {
   function cancel() {
     requestRef.current += 1
     abortRef.current?.abort()
+    analysisAbortRef.current?.abort()
     workerRef.current?.terminate()
     workerRef.current = null
     setPhase({ type: 'idle' })
   }
 
+  async function runAnalysis(text: string, id: number) {
+    const current = settingsRef.current
+    if (!text.trim()) {
+      setAnalysis({ status: 'hidden' })
+      return
+    }
+    if (!hasAnalysisKey(current)) {
+      setAnalysis({ status: 'needs-key' })
+      return
+    }
+    analysisAbortRef.current?.abort()
+    const controller = new AbortController()
+    analysisAbortRef.current = controller
+    setAnalysis({ status: 'loading' })
+    try {
+      const report = await analyzeTranscript({
+        englishText: text,
+        settings: current,
+        meetingDate: new Date(),
+        signal: controller.signal,
+      })
+      if (id !== requestRef.current) return
+      setAnalysis({ status: 'ready', report })
+    } catch (caught) {
+      if (id !== requestRef.current || isAbort(caught)) return
+      setAnalysis({ status: 'error', message: friendlyModelError(caught) })
+    }
+  }
+
   async function runWithPcm(pcm: Float32Array, blob: Blob, fileName: string) {
     const durationSec = pcm.length / 16_000
     rememberAudio(blob, fileName, durationSec)
-    const problem = audioProblem(pcm.length)
+    const currentSettings = settingsRef.current
+    const maxSeconds = currentSettings.engine === 'groq' ? MAX_GROQ_AUDIO_SECONDS : MAX_AUDIO_SECONDS
+    const problem = audioProblem(pcm.length, maxSeconds)
     if (problem) {
       setError(problem)
       setPhase({ type: 'idle' })
@@ -125,6 +175,8 @@ export function useTranscription() {
     const choice = languageRef.current
     setError(null)
     setResult(null)
+    setSampleMode(false)
+    setAnalysis({ status: 'hidden' })
     setPhase({ type: 'working', label: 'Starting…', progress: null })
     const started = performance.now()
 
@@ -132,7 +184,9 @@ export function useTranscription() {
       const transcript =
         current.engine === 'openai'
           ? await runOpenAI(blob, fileName, pcm, durationSec, choice, id)
-          : await runBrowser(pcm, current, choice, id)
+          : current.engine === 'groq'
+            ? await runGroq(blob, fileName, pcm, durationSec, choice, id)
+            : await runBrowser(pcm, current, choice, id)
       if (id !== requestRef.current) return
       setResult({
         transcript,
@@ -141,12 +195,39 @@ export function useTranscription() {
         elapsedMs: performance.now() - started,
       })
       setPhase({ type: 'idle' })
+      void runAnalysis(transcript.englishText, id)
     } catch (caught) {
       if (id !== requestRef.current) return
       if (isAbort(caught)) return
       setError(friendlyModelError(caught))
       setPhase({ type: 'idle' })
     }
+  }
+
+  function runGroq(
+    blob: Blob,
+    fileName: string,
+    pcm: Float32Array,
+    durationSec: number,
+    choice: LanguageChoice,
+    id: number,
+  ) {
+    const controller = new AbortController()
+    abortRef.current = controller
+    return transcribeWithGroq({
+      file: blob,
+      filename: fileName,
+      pcm,
+      apiKey: settingsRef.current.groqApiKey,
+      model: settingsRef.current.groqWhisper,
+      language: choice,
+      durationSec: durationSec || pcm.length / 16_000,
+      signal: controller.signal,
+      onStatus: (label) => {
+        if (id !== requestRef.current) return
+        setPhase({ type: 'working', label, progress: null })
+      },
+    })
   }
 
   function runOpenAI(
@@ -258,7 +339,8 @@ export function useTranscription() {
 
   async function takeFile(file: File) {
     if (phase.type === 'recording' || phase.type === 'working') return
-    const problem = fileAcceptError(file)
+    const maxBytes = settingsRef.current.engine === 'groq' ? MAX_GROQ_UPLOAD_BYTES : MAX_UPLOAD_BYTES
+    const problem = fileAcceptError(file, maxBytes)
     if (problem) {
       setError(problem)
       return
@@ -290,6 +372,14 @@ export function useTranscription() {
     }
   }
 
+  function showSampleReport() {
+    setSampleMode(true)
+  }
+
+  function hideSampleReport() {
+    setSampleMode(false)
+  }
+
   return {
     settings,
     updateSettings,
@@ -299,12 +389,19 @@ export function useTranscription() {
     error,
     audio,
     result,
+    analysis,
+    sampleMode,
     recordedSeconds,
     level,
     toggleRecording,
     takeFile,
     loadSample,
     cancel,
+    showSampleReport,
+    hideSampleReport,
+    runAnalysis: () => {
+      if (result) void runAnalysis(result.transcript.englishText, requestRef.current)
+    },
     engineLabel: engineLabel(settings),
   }
 }

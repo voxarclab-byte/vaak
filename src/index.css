@@ -85,3 +85,21 @@ body {
     animation: none;
   }
 }
+
+@media print {
+  body {
+    background: white;
+  }
+
+  header,
+  footer,
+  .no-print {
+    display: none !important;
+  }
+
+  .print-root {
+    border: 0;
+    box-shadow: none;
+    background: white;
+  }
+}

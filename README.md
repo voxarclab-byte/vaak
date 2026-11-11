@@ -50,12 +50,21 @@ No custom headers are required. The ONNX Runtime WASM runtime is bundled into th
 
 Microphone capture needs HTTPS in production.
 
+## Expert briefing
+
+After each English transcript, Vaak can write a short briefing: at most three summary bullets, a one-line tech decoder (term, plain meaning, why it matters here), crisp to-dos with owners and resolved dates, and a rating out of 10. "No deadline stated" is used when the speaker gave none.
+
+That step needs a key in Settings. Groq is the recommended provider (`openai/gpt-oss-120b` for the briefing, `whisper-large-v3` for speech). OpenAI (`gpt-6-astra`) and Gemini are alternatives. Keys stay in local storage. With no key, transcription still runs in the browser and the briefing panel explains that a key is required. Preview a sample report from the empty state.
+
+Groq audio calls go to `https://api.groq.com/openai/v1`. The API allows browser CORS. Files over 25 MB are split into WAV parts.
+
 ## Using it
 
 1. Leave language on Auto, or set English, हिन्दी, or தமிழ்.
-2. Record, drop a file, or pick a sample.
+2. Record, drop a file, or pick a sample. With a Groq key, speech uses Whisper Large v3.
 3. Read the detected language, the English transcript, and the original when it differs.
-4. Copy either text, or download `.txt` and timestamped `.srt`.
+4. Read the briefing, copy a section, or download Markdown / save PDF.
+5. Copy either text, or download `.txt` and timestamped `.srt`.
 
 The first browser run downloads the model before the first words appear. Later runs in the same browser skip that download. Cancel stops an in-flight job.
 

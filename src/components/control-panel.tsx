@@ -58,7 +58,7 @@ export function ControlPanel({
   }
 
   return (
-    <section className="rounded-3xl border border-line bg-card p-5 shadow-card lg:sticky lg:top-4">
+    <section className="no-print rounded-3xl border border-line bg-card p-5 shadow-card lg:sticky lg:top-4">
       <p className="text-xs font-medium tracking-[0.16em] text-soft uppercase">Language</p>
       <div className="mt-2 grid grid-cols-4 gap-1 rounded-2xl bg-mist p-1" role="radiogroup" aria-label="Speech language">
         {CHOICES.map((choice) => {
@@ -165,7 +165,9 @@ export function ControlPanel({
       <p className="mt-5 text-xs leading-relaxed text-soft">
         {settings.engine === 'browser'
           ? 'Audio stays on this device. The first run downloads Whisper from Hugging Face and caches it here.'
-          : 'This mode sends the audio to OpenAI. Your key stays in this browser.'}
+          : settings.engine === 'groq'
+            ? 'Audio is sent to Groq Whisper. Files over 25 MB are sent in parts. Your key stays in this browser.'
+            : 'This mode sends the audio to OpenAI. Your key stays in this browser.'}
       </p>
       {busy ? (
         <Button className="mt-3 w-full" variant="ghost" onClick={cancel}>
