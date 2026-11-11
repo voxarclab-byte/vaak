@@ -1,3 +1,71 @@
-# New repo
+# Vaak
 
-This repo was created by a Cursor cloud agent.
+Vaak turns spoken English, Hindi, and Tamil into an English transcript. English is written down as spoken. Hindi and Tamil are translated into English, and the original-language wording is kept beside that translation. Mixed Hinglish and Tanglish are handled on a best-effort basis.
+
+Everything in the default mode runs in the browser. There is no server and no API key. Audio is not uploaded.
+
+## Why this approach
+
+[Whisper](https://github.com/openai/whisper) Small, quantized to 8-bit, is the accuracy-to-size point that still fits a static site:
+
+- One multilingual model covers English, Hindi, and Tamil.
+- Its **translate** task is trained to emit English, so Hindi and Tamil do not need a second translation model.
+- A separate **transcribe** pass keeps the original wording.
+- The model is loaded with [Transformers.js](https://huggingface.co/docs/transformers.js) (`onnx-community/whisper-small`, dtype `q8`) inside a web worker, so the page stays responsive. Weights download from Hugging Face on first use (240 MB) and stay in the browser cache.
+- Transformers.js still assumes English when you omit `language`. Vaak runs one decoder step over Whisper's language tokens and uses that label, with a manual override for English, Hindi, or Tamil.
+
+Tiny and Base are in Settings for a faster download, at a clear cost to Hindi and Tamil.
+
+OpenAI is optional. Paste your own key in Settings and Vaak calls `whisper-1`, which is the OpenAI model that both returns timestamped segments and translates speech to English. The key lives in `localStorage` and is sent only to `api.openai.com`. Nothing is hardcoded.
+
+Tamil in particular is the weak spot of Whisper Small. The OpenAI path is there for clips where the local model is not good enough. Sarvam and Google Speech are strong on Indian languages too; they are not wired in, so the app stays one static site plus one optional key.
+
+## Run it locally
+
+Node.js 22 or newer.
+
+```bash
+npm install
+npm run dev
+```
+
+Open [http://127.0.0.1:4738](http://127.0.0.1:4738).
+
+The microphone needs a secure context. `localhost` counts. File upload works without a mic: mp3, wav, m4a, webm, and ogg. The page also has short English, Hindi, Tamil, and Hinglish samples.
+
+```bash
+npm test              # transcript export, captions, and code-mix checks
+npm run build         # static site in dist/
+npm run preview       # serve dist/ on port 4738
+npm run check:samples # run Whisper Small on the sample clips (downloads the model)
+```
+
+`check:samples` needs `ffmpeg` and network access to Hugging Face. Pass `tiny` or `base` to try a smaller model: `npm run check:samples -- tiny`.
+
+## Deploy
+
+`npm run build` writes a static `dist/` folder. Publish that directory on any static host: Cloudflare Pages, Netlify, GitHub Pages, S3, or nginx. Asset paths are relative, so a project subpath works.
+
+No custom headers are required. The ONNX Runtime WASM runtime is bundled into the build (about 26 MB) so the site does not depend on a third-party WASM CDN. The Whisper weights themselves are still fetched from `huggingface.co` the first time someone transcribes, then cached in the browser.
+
+Microphone capture needs HTTPS in production.
+
+## Using it
+
+1. Leave language on Auto, or set English, हिन्दी, or தமிழ்.
+2. Record, drop a file, or pick a sample.
+3. Read the detected language, the English transcript, and the original when it differs.
+4. Copy either text, or download `.txt` and timestamped `.srt`.
+
+The first browser run downloads the model before the first words appear. Later runs in the same browser skip that download. Cancel stops an in-flight job.
+
+## Limits
+
+- Whisper Small's Tamil is usable on clear speech and weaker on fast speech, names, and noise. Hindi is generally better. English is the strongest of the three.
+- Hinglish and Tanglish depend on a language-token guess plus a small list of common Roman-script words. Code-switching mid-sentence can still come out mixed.
+- In-browser inference is slower than realtime, especially on a phone. Clips are limited to 10 minutes (5 minutes for a recording) for that reason.
+- Long silences can make Whisper repeat a phrase. Vaak collapses obvious loops, not all of them.
+- There is no speaker diarization and no word-level timing.
+- m4a/aac playback depends on the browser's decoder. WAV and MP3 are the safe formats.
+- The OpenAI key is visible to scripts on this origin. Use a key you can revoke, and do not open the app on a site you do not trust.
+- This is not a certified transcription or translation service.
