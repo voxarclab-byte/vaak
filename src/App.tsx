@@ -170,7 +170,10 @@ export default function App() {
 
       <footer className="no-print mx-auto max-w-6xl px-4 pb-8 text-xs leading-relaxed text-soft">
         Meetings stay in this browser. Recordings run to 60:00. A Groq key is the fast path for live text, Hindi, Tamil,
-        and the briefing. No account, no server.
+        and the briefing. No account, no server.{' '}
+        <a className="underline underline-offset-2" href="./privacy.html">
+          Privacy
+        </a>
       </footer>
 
       <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} settings={app.settings} onChange={app.updateSettings} />

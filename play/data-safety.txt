@@ -1,0 +1,35 @@
+Vaak data safety form — suggested answers
+Package: io.voxarc.vaak
+Privacy policy URL: https://waxen-arbor-9wgb.here.now/privacy.html
+Contact: Ram@voxarc.io
+
+Overview
+Vaak has no backend and no accounts. Meetings, audio, and API keys are stored in browser storage on the device. The developer does not receive that data. There is no advertising SDK and no analytics SDK.
+
+Does your app collect or share any of the required user data types?
+Answer with care, because audio can leave the device when the user opts in.
+
+If the user leaves the engine on in-browser Whisper, audio is processed on the device and is not transmitted.
+
+If the user pastes their own Groq, OpenAI, or Gemini API key and selects that provider, the browser sends audio and transcript text directly to that provider. Voxarc’s servers are not in the path. Under Play’s definition, data transmitted off the device to a third party still counts. Declare it as collected for app functionality, and as shared with that provider, only for the types below. Mark it optional: the cloud path runs only after the user adds a key.
+
+Data types to declare when the cloud path is offered
+- Audio: collected and shared, purpose App functionality, optional, not used for advertising, not sold. Users can delete the local copy. The provider’s retention follows that provider’s policy and the user’s own API account.
+- App activity / other user-generated content (transcripts, notes): the local copy stays on device. Transcript text is also sent to the chosen provider when a key is set, for the briefing and for translation. Same purpose and flags as audio.
+- Device or other IDs: not collected by Vaak.
+- Location, contacts, photos, financial info, health, messages, calendar: not collected.
+- Name, email, user IDs, address, phone: not collected. The API key is stored locally and sent only as the Authorization header to the provider the user chose. Play sometimes treats credentials as personal info; if the form asks, say the key is optional, stored on device, and used only to call the user’s chosen AI provider.
+
+Security
+- Data is encrypted in transit (HTTPS) when it is sent to the PWA host or to Groq, OpenAI, or Gemini.
+- Users can delete meetings in the app, and can clear site data to remove keys and recordings.
+- Vaak does not request account creation.
+
+Data the developer collects on their own servers
+None.
+
+Third parties
+Groq, OpenAI, and Google (Gemini) only if the user supplies a key and selects that provider. Hugging Face is contacted to download the on-device Whisper model. No other SDKs.
+
+Ads and tracking
+No ads. No tracking. Data is not sold.

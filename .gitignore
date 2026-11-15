@@ -14,6 +14,15 @@ dist-ssr
 .cache
 .herenow
 
+# Android upload key and machine paths. The keystore lives in the artifacts folder.
+android/keystore.properties
+android/local.properties
+android/.gradle
+android/app/build
+android/build
+*.jks
+*.keystore
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

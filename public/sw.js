@@ -1,5 +1,15 @@
-const CACHE = 'vaak-shell-v2'
-const SHELL = ['./', './index.html', './manifest.webmanifest', './favicon.svg']
+const CACHE = 'vaak-shell-v3'
+const SHELL = [
+  './',
+  './index.html',
+  './privacy.html',
+  './manifest.webmanifest',
+  './favicon.svg',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/icon-maskable-192.png',
+  './icons/icon-maskable-512.png',
+]
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()))

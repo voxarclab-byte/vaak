@@ -1,0 +1,17 @@
+Short description (80 characters maximum):
+Meeting notes from English, Hindi, and Tamil speech.
+
+Full description:
+Vaak turns a meeting into notes you can read. Record from the microphone or upload audio, in English, Hindi, Tamil, or a mix. You get a transcript, an English version, and a short briefing: what was decided, the technical terms in plain words, the action items, and a score out of 10.
+
+Speak English, Hindi, or Tamil. Read the meeting in English, Hindi, or Tamil, and keep the original wording too. The transcript is timestamped, so a tap on a line moves the audio there. You can rename speakers, highlight a line, and bookmark a moment while you are still recording.
+
+The briefing stays short. A summary, an outline, action items with owners and deadlines, and the questions that were left open. Technical and AI terms are explained in everyday language, with why they mattered in that meeting. The score is out of 10, with a few concrete ways the meeting could have been clearer.
+
+Meetings stay on this device. There is no Vaak account. Recordings, transcripts, and the API keys you paste are stored in the browser on the phone or computer. You can search them, rename them, tag them, and delete them.
+
+Transcription can run on the device with Whisper. If you prefer a cloud model, you paste your own Groq, OpenAI, or Gemini key in Settings. Audio and the transcript then go from this app straight to the provider you picked, using that key. Vaak does not receive them.
+
+Recordings can run up to 60 minutes. Long files are sent in parts when a provider has an upload limit. You can export text, Markdown, Word, captions, or a PDF, or share from the phone.
+
+Vaak does not show ads and does not include a tracker. The privacy page is in the app: meetings stay in browser storage, and audio leaves the device only for the provider you chose.

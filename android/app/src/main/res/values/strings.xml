@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="appName">Vaak</string>
+    <string name="launcherName">Vaak</string>
+    <string name="launchUrl">https://waxen-arbor-9wgb.here.now/</string>
+    <string name="assetStatements">
+        [{
+            \"relation\": [\"delegate_permission/common.handle_all_urls\"],
+            \"target\": {
+                \"namespace\": \"web\",
+                \"site\": \"https://waxen-arbor-9wgb.here.now\"
+            }
+        }]
+    </string>
+</resources>

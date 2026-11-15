@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "io.voxarc.vaak",
+      "sha256_cert_fingerprints": [
+        "79:F4:A6:4E:7C:BF:0C:62:2D:06:0B:7F:BD:81:A6:A0:71:D6:1C:26:83:01:D7:7D:86:49:59:9C:41:EA:46:45"
+      ]
+    }
+  }
+]
