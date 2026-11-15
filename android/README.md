@@ -1,6 +1,6 @@
 # Vaak Android (Trusted Web Activity)
 
-Package `io.voxarc.vaak`, version `1.0.0` (versionCode 1). The activity opens `https://waxen-arbor-9wgb.here.now/` in Chrome as a Trusted Web Activity.
+Package `io.voxarc.vaak`, version `1.0.1` (versionCode 2). minSdk 24, targetSdk 36. The activity opens `https://waxen-arbor-9wgb.here.now/` in Chrome as a Trusted Web Activity.
 
 The upload keystore is not in this folder. It is `vaak-upload-keystore.jks`, kept with `keystore-info.txt`. Copy `keystore.properties.example` to `keystore.properties` and point it at that keystore before `./gradlew bundleRelease`.
 
