@@ -5,7 +5,8 @@
       "namespace": "android_app",
       "package_name": "io.voxarc.vaak",
       "sha256_cert_fingerprints": [
-        "79:F4:A6:4E:7C:BF:0C:62:2D:06:0B:7F:BD:81:A6:A0:71:D6:1C:26:83:01:D7:7D:86:49:59:9C:41:EA:46:45"
+        "79:F4:A6:4E:7C:BF:0C:62:2D:06:0B:7F:BD:81:A6:A0:71:D6:1C:26:83:01:D7:7D:86:49:59:9C:41:EA:46:45",
+        "A1:08:B1:FA:BF:89:34:5F:56:7D:CD:9B:29:51:3B:B9:41:B6:36:00:CD:1A:03:EA:C3:4C:4F:83:6D:EF:66:95"
       ]
     }
   }
