@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   decodeErrorMessage,
   decodeFileTo16k,
@@ -91,6 +91,22 @@ export function useTranscription() {
   const languageRef = useRef(language)
   const recordedRef = useRef(0)
   const stopRef = useRef<() => Promise<void>>(async () => {})
+  const liveAbortRef = useRef<AbortController | null>(null)
+  const liveBusyRef = useRef(false)
+  const liveSliceRef = useRef<() => Promise<void>>(async () => undefined)
+  const bookmarksRef = useRef<Array<{ id: string; timeSec: number; label: string }>>([])
+  const onCompleteRef = useRef<
+    | ((payload: {
+        transcript: Transcript
+        fileName: string
+        engineLabel: string
+        parts: Blob[]
+        bookmarks: Array<{ id: string; timeSec: number; label: string }>
+      }) => void)
+    | null
+  >(null)
+  const [liveLines, setLiveLines] = useState<Array<{ start: number; text: string }>>([])
+  const [bookmarks, setBookmarks] = useState<Array<{ id: string; timeSec: number; label: string }>>([])
 
   useEffect(() => {
     settingsRef.current = settings
@@ -227,11 +243,19 @@ export function useTranscription() {
               ? await runGemini(file, capture, durationSec, choice, id)
               : await runBrowser(capture, durationSec, current, choice, id)
       if (id !== requestRef.current) return
-      setResult({
+      const ready = {
         transcript,
         fileName: capture.fileName,
         engineLabel: engineLabel(current),
         elapsedMs: performance.now() - started,
+      }
+      setResult(ready)
+      onCompleteRef.current?.({
+        transcript,
+        fileName: capture.fileName,
+        engineLabel: ready.engineLabel,
+        parts: capture.parts,
+        bookmarks: bookmarksRef.current,
       })
       setPhase({ type: 'idle' })
       void runAnalysis(transcript.englishText, id)
@@ -391,9 +415,13 @@ export function useTranscription() {
     setPhase({ type: 'working', label: 'Requesting the microphone…', progress: null })
     const recorder = new MicRecorder()
     try {
-      await recorder.start(setLevel)
+      const cloud = cloudReady(settingsRef.current)
+      await recorder.start(setLevel, { live: cloud })
       recorderRef.current = recorder
       recordedRef.current = 0
+      bookmarksRef.current = []
+      setBookmarks([])
+      setLiveLines([])
       setRecordedSeconds(0)
       setPhase({ type: 'recording' })
     } catch (caught) {
@@ -407,6 +435,7 @@ export function useTranscription() {
     const recorder = recorderRef.current
     if (!recorder) return
     recorderRef.current = null
+    liveAbortRef.current?.abort()
     setLevel(0)
     setPhase({ type: 'working', label: 'Finishing the recording…', progress: null })
     try {
@@ -429,6 +458,81 @@ export function useTranscription() {
   useEffect(() => {
     stopRef.current = stopRecording
   })
+
+  useEffect(() => {
+    if (phase.type !== 'recording') return
+    if (!cloudReady(settingsRef.current)) return
+    const timer = window.setInterval(() => {
+      void liveSliceRef.current()
+    }, 30_000)
+    return () => window.clearInterval(timer)
+  }, [phase.type])
+
+  useEffect(() => {
+    liveSliceRef.current = transcribeLiveSlice
+  })
+
+  async function transcribeLiveSlice() {
+    const recorder = recorderRef.current
+    if (!recorder || liveBusyRef.current || phase.type !== 'recording') return
+    liveBusyRef.current = true
+    const offset = Math.max(0, recordedRef.current - 30)
+    const controller = new AbortController()
+    liveAbortRef.current = controller
+    try {
+      const blob = await recorder.pullLive()
+      if (!blob || controller.signal.aborted) return
+      const current = settingsRef.current
+      const choice = languageRef.current
+      const onStatus = () => undefined
+      const transcript =
+        current.engine === 'openai'
+          ? await transcribeWithOpenAI({
+              file: blob,
+              filename: 'live.webm',
+              apiKey: current.openaiApiKey,
+              language: choice,
+              durationSec: 30,
+              signal: controller.signal,
+              onStatus,
+            })
+          : current.engine === 'gemini'
+            ? await transcribeWithGemini({
+                file: blob,
+                filename: 'live.webm',
+                apiKey: current.geminiApiKey,
+                language: choice,
+                durationSec: 30,
+                signal: controller.signal,
+                onStatus,
+              })
+            : await transcribeWithGroq({
+                file: blob,
+                filename: 'live.webm',
+                pcm: null,
+                apiKey: current.groqApiKey,
+                model: current.groqWhisper,
+                language: choice,
+                durationSec: 30,
+                signal: controller.signal,
+                onStatus,
+              })
+      const text = transcript.englishText || transcript.originalText
+      if (!text.trim() || controller.signal.aborted) return
+      setLiveLines((lines) => [...lines, { start: offset, text: text.trim() }])
+    } catch (caught) {
+      if (!isAbort(caught)) setLiveLines((lines) => lines)
+    } finally {
+      liveBusyRef.current = false
+    }
+  }
+
+  function addBookmark() {
+    if (phase.type !== 'recording') return
+    const mark = { id: crypto.randomUUID(), timeSec: recordedRef.current, label: 'Bookmark' }
+    bookmarksRef.current = [...bookmarksRef.current, mark]
+    setBookmarks(bookmarksRef.current)
+  }
 
   async function toggleRecording() {
     if (phase.type === 'recording') {
@@ -517,5 +621,18 @@ export function useTranscription() {
       if (result) void runAnalysis(result.transcript.englishText, requestRef.current)
     },
     engineLabel: engineLabel(settings),
+    liveLines,
+    bookmarks,
+    addBookmark,
+    setOnComplete: useCallback((fn: NonNullable<typeof onCompleteRef.current> | null) => {
+      onCompleteRef.current = fn
+    }, []),
   }
+}
+
+function cloudReady(settings: Settings): boolean {
+  if (settings.engine === 'groq') return settings.groqApiKey.trim().length > 0
+  if (settings.engine === 'openai') return settings.openaiApiKey.trim().length > 0
+  if (settings.engine === 'gemini') return settings.geminiApiKey.trim().length > 0
+  return false
 }

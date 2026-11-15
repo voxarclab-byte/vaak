@@ -31,6 +31,9 @@ export class MicRecorder {
   private context: AudioContext | null = null
   private stream: MediaStream | null = null
   private recorder: MediaRecorder | null = null
+  private liveRecorder: MediaRecorder | null = null
+  private liveChunks: Blob[] = []
+  private liveEnabled = false
   private segmentChunks: Blob[] = []
   private parts: Blob[] = []
   private raf = 0
@@ -46,7 +49,7 @@ export class MicRecorder {
     if (document.visibilityState === 'visible' && !this.stopped) void this.requestWake()
   }
 
-  async start(onLevel: (level: number) => void) {
+  async start(onLevel: (level: number) => void, options?: { live?: boolean }) {
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error('This browser cannot use a microphone. Upload a file instead.')
     }
@@ -66,8 +69,44 @@ export class MicRecorder {
     source.connect(this.analyser)
     document.addEventListener('visibilitychange', this.onVisible)
     await this.requestWake()
+    this.liveEnabled = options?.live === true
     this.openSegment()
+    if (this.liveEnabled) this.openLive()
     this.pumpLevel()
+  }
+
+  /** Finish the side recorder and return a self-contained chunk for live transcription. */
+  async pullLive(): Promise<Blob | null> {
+    if (!this.liveEnabled || this.stopped || !this.stream) return null
+    const recorder = this.liveRecorder
+    this.liveRecorder = null
+    const blob = await this.stopRecorder(recorder, this.liveChunks)
+    this.liveChunks = []
+    if (!this.stopped) this.openLive()
+    return blob && blob.size > 0 ? blob : null
+  }
+
+  private openLive() {
+    if (!this.stream || this.stopped) return
+    this.liveChunks = []
+    const recorder = new MediaRecorder(this.stream, { mimeType: this.mime, audioBitsPerSecond: BITRATE })
+    recorder.ondataavailable = (event) => {
+      if (event.data.size > 0) this.liveChunks.push(event.data)
+    }
+    recorder.start()
+    this.liveRecorder = recorder
+  }
+
+  private stopRecorder(recorder: MediaRecorder | null, chunks: Blob[]): Promise<Blob | null> {
+    if (!recorder || recorder.state === 'inactive') {
+      return Promise.resolve(chunks.length ? new Blob(chunks, { type: this.mime }) : null)
+    }
+    return new Promise((resolve) => {
+      recorder.onstop = () => {
+        resolve(chunks.length ? new Blob(chunks, { type: this.mime }) : null)
+      }
+      recorder.stop()
+    })
   }
 
   private openSegment() {
@@ -155,6 +194,13 @@ export class MicRecorder {
   async stop(): Promise<Recording> {
     if (this.stopped) return { parts: [], mime: this.mime, heard: this.heard }
     this.stopped = true
+    const live = this.liveRecorder
+    this.liveRecorder = null
+    this.liveChunks = []
+    if (live && live.state !== 'inactive') {
+      live.ondataavailable = null
+      live.stop()
+    }
     await this.finishSegment()
     const parts = this.parts
     this.parts = []
@@ -166,7 +212,9 @@ export class MicRecorder {
     this.stopped = true
     window.clearTimeout(this.segmentTimer)
     if (this.recorder && this.recorder.state !== 'inactive') this.recorder.stop()
+    if (this.liveRecorder && this.liveRecorder.state !== 'inactive') this.liveRecorder.stop()
     this.recorder = null
+    this.liveRecorder = null
     this.segmentChunks = []
     this.parts = []
     this.teardown()

@@ -58,6 +58,16 @@ That step needs a key in Settings. Groq is the recommended provider (`openai/gpt
 
 Groq audio calls go to `https://api.groq.com/openai/v1`. The API allows browser CORS. Recordings are cut into about 10-minute parts so each upload stays under 25 MB. A failed part is retried once. A 429 waits, using Retry-After when Groq sends it, then tries again. OpenAI uses the same split. Gemini sends each part inline, or through the Files API when a part is large. A long transcript is summarised in pieces, then merged into the same short briefing.
 
+## Meetings
+
+Every recording and upload is saved in this browser (IndexedDB): title, date, duration, language, tags, and folder. Search runs across transcripts. Open a meeting to play audio against the timestamped transcript, edit a line, rename approximate speakers, highlight a line, and bookmark a moment while recording.
+
+Notes cover a short summary, outline, action items, and key questions, then the expert layer: tech explained in plain words, to-dos, and a rating out of 10. Ask a question about one meeting or all of them; answers cite timestamps. The view can switch among English, Hindi, Tamil, and the original transcript. Hindi and Tamil for your own meetings use the same key as the briefing.
+
+Export TXT, Markdown, DOCX, SRT, or PDF (print), copy, or use the phone share sheet. The production build is a static PWA (manifest and service worker).
+
+With a Groq, OpenAI, or Gemini key, about every 30 seconds of a recording is transcribed while you are still talking. A full pass still runs after you stop. In-browser Whisper does not attempt that live pass.
+
 ## Using it
 
 1. Leave language on Auto, or set English, हिन्दी, or தமிழ்.

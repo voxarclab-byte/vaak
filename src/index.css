@@ -3,36 +3,36 @@
 @theme {
   --font-sans: "Outfit Variable", "Noto Sans Devanagari", "Noto Sans Tamil", ui-sans-serif, system-ui, sans-serif;
   --font-serif: "Fraunces Variable", "Iowan Old Style", Georgia, serif;
-  --color-paper: #f3eee4;
-  --color-ink: #1c1915;
-  --color-soft: #645d54;
-  --color-card: #fffaf3;
-  --color-line: #e3d8c6;
-  --color-mist: #efe6d6;
-  --color-leaf: #1d6b4a;
-  --color-leaf-deep: #14553a;
-  --color-clay: #b6402c;
-  --color-clay-deep: #8d301f;
+  --color-paper: #090909;
+  --color-ink: #f6f1e7;
+  --color-soft: #b5a89a;
+  --color-card: #141210;
+  --color-line: #2c261f;
+  --color-mist: #1c1814;
+  --color-leaf: #e07a4c;
+  --color-leaf-deep: #c45c2e;
+  --color-clay: #e07a4c;
+  --color-clay-deep: #ff8f55;
   --shadow-card: 0 1px 0 rgb(28 25 21 / 0.04), 0 16px 40px rgb(28 25 21 / 0.05);
 }
 
 html {
-  color-scheme: light;
+  color-scheme: dark;
 }
 
 body {
   margin: 0;
   min-height: 100svh;
   background:
-    radial-gradient(900px 420px at 0% -10%, rgb(182 64 44 / 0.08), transparent 55%),
-    radial-gradient(800px 380px at 100% 0%, rgb(29 107 74 / 0.09), transparent 50%),
+    radial-gradient(900px 420px at 0% -10%, rgb(224 122 76 / 0.16), transparent 55%),
     var(--color-paper);
   color: var(--color-ink);
   font-family: var(--font-sans);
 }
 
 ::selection {
-  background: #f0d3a4;
+  background: #e07a4c;
+  color: #1a100c;
 }
 
 #root {
