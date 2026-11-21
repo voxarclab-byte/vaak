@@ -2,9 +2,10 @@ import { ArrowLeft, Bookmark, Highlighter, Share } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { chatWithModel, labelSpeakersWithModel, translateMeetingPack } from '../lib/ai-extras.ts'
-import { hasAnalysisKey } from '../lib/analysis.ts'
+import { analyzeTranscript, hasAnalysisKey } from '../lib/analysis.ts'
 import { askMeetings } from '../lib/chat.ts'
-import { downloadBlob, meetingBody, meetingDocx, meetingSrt, shareText } from '../lib/meeting-export.ts'
+import { buildOtterNotes } from '../lib/otter.ts'
+import { actionChecklist, downloadBlob, meetingBody, meetingDocx, meetingSrt, shareText, summaryMailto } from '../lib/meeting-export.ts'
 import {
   displayNotes,
   displaySegments,
@@ -294,7 +295,11 @@ export function MeetingView({
 
       {tab === 'transcript' ? (
         <section className="mt-4">
-          <p className="text-xs text-soft">Speaker names are approximate. They follow pauses, not separate voices.</p>
+          <p className="text-xs text-soft">
+            {meeting.speakerSource === 'provider'
+              ? 'Speakers come from the audio model. Rename anyone who was guessed wrong.'
+              : 'Speaker names are approximate. They follow pauses, or a text-only guess, not separate voices.'}
+          </p>
           <Button className="no-print mt-2" size="sm" variant="outline" onClick={() => void relabel()}>
             Relabel turns
           </Button>
@@ -393,6 +398,33 @@ export function MeetingView({
 
       {tab === 'notes' ? (
         <section className="mt-4 space-y-5">
+          <div className="no-print">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              if (!hasAnalysisKey(settings)) {
+                toast('Add a key in Settings to regenerate the notes.')
+                onOpenSettings()
+                return
+              }
+              setBusy('Updating the notes from the edited transcript…')
+              void analyzeTranscript({
+                englishText: meeting.englishText,
+                settings,
+                meetingDate: new Date(meeting.createdAt),
+              })
+                .then((report) => {
+                  onChange({ ...meeting, expert: { ...report, sample: false }, notes: buildOtterNotes(report, meeting.englishSegments) })
+                  toast.success('Notes updated')
+                })
+                .catch((error: unknown) => toast.error(error instanceof Error ? error.message : 'The notes could not be updated.'))
+                .finally(() => setBusy(''))
+            }}
+          >
+            Regenerate notes
+          </Button>
+        </div>
           <Block title="Summary" items={notes.summary} />
           <div>
             <h2 className="text-xs font-medium tracking-[0.16em] text-soft uppercase">Outline</h2>
@@ -512,6 +544,12 @@ export function MeetingView({
         <Button size="sm" variant="outline" onClick={() => downloadBlob(`${meeting.title}.srt`, new Blob([meetingSrt(meeting, view)], { type: 'application/x-subrip' }))}>
           SRT
         </Button>
+        <Button size="sm" variant="outline" onClick={() => downloadBlob(`${meeting.title}-actions.md`, new Blob([actionChecklist(meeting, view)], { type: 'text/markdown' }))}>
+          Checklist
+        </Button>
+        <a className="inline-flex h-9 items-center rounded-full border border-line bg-card px-3 text-[13px] text-ink" href={summaryMailto(meeting, view)}>
+          Email
+        </a>
         <Button size="sm" variant="outline" onClick={() => window.print()}>
           PDF
         </Button>

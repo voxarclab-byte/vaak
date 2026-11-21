@@ -8,11 +8,13 @@ import {
 import { analyzeTranscript, hasAnalysisKey } from '../lib/analysis.ts'
 import type { AnalysisPhase } from '../components/analysis-panel.tsx'
 import { friendlyModelError } from '../lib/errors.ts'
+import { resolveSpeakers } from '../lib/diarize.ts'
 import { transcribeWithGemini } from '../lib/gemini.ts'
 import { transcribeWithGroq } from '../lib/groq.ts'
 import { transcribeWithOpenAI } from '../lib/openai.ts'
 import { WHISPER_WINDOW_SECONDS } from '../lib/parts.ts'
 import { loadSettings, saveSettings } from '../lib/storage.ts'
+import { vocabularyHint } from '../lib/vocab.ts'
 import {
   audioProblem,
   fileAcceptError,
@@ -102,6 +104,8 @@ export function useTranscription() {
         engineLabel: string
         parts: Blob[]
         bookmarks: Array<{ id: string; timeSec: number; label: string }>
+        speakerIds?: string[]
+        speakerSource?: 'provider' | 'approximate'
       }) => void)
     | null
   >(null)
@@ -250,12 +254,20 @@ export function useTranscription() {
         elapsedMs: performance.now() - started,
       }
       setResult(ready)
+      const diarized = await resolveSpeakers({
+        segments: transcript.englishSegments,
+        engine: current.engine,
+        settings: current,
+        parts: capture.parts,
+      })
       onCompleteRef.current?.({
         transcript,
         fileName: capture.fileName,
         engineLabel: ready.engineLabel,
         parts: capture.parts,
         bookmarks: bookmarksRef.current,
+        speakerIds: diarized.ids,
+        speakerSource: diarized.source,
       })
       setPhase({ type: 'idle' })
       void runAnalysis(transcript.englishText, id)
@@ -287,6 +299,7 @@ export function useTranscription() {
       model: settingsRef.current.groqWhisper,
       language: choice,
       durationSec,
+      prompt: vocabularyHint(settingsRef.current),
       signal: controller.signal,
       onStatus: statusFor(id),
     })
@@ -304,6 +317,7 @@ export function useTranscription() {
       apiKey: settingsRef.current.openaiApiKey,
       language: choice,
       durationSec,
+      prompt: vocabularyHint(settingsRef.current),
       signal: controller.signal,
       onStatus: statusFor(id),
     })
@@ -321,6 +335,7 @@ export function useTranscription() {
       apiKey: settingsRef.current.geminiApiKey,
       language: choice,
       durationSec,
+      prompt: vocabularyHint(settingsRef.current),
       signal: controller.signal,
       onStatus: statusFor(id),
     })
@@ -409,14 +424,14 @@ export function useTranscription() {
     })
   }
 
-  async function startRecording() {
+  async function startRecording(call = false) {
     if (phase.type === 'working') return
     setError(null)
-    setPhase({ type: 'working', label: 'Requesting the microphone…', progress: null })
+    setPhase({ type: 'working', label: call ? 'Choose the call tab and turn on its audio…' : 'Requesting the microphone…', progress: null })
     const recorder = new MicRecorder()
     try {
       const cloud = cloudReady(settingsRef.current)
-      await recorder.start(setLevel, { live: cloud })
+      await recorder.start(setLevel, { live: cloud, call, onShareEnded: () => void stopRef.current() })
       recorderRef.current = recorder
       recordedRef.current = 0
       bookmarksRef.current = []
@@ -464,7 +479,7 @@ export function useTranscription() {
     if (!cloudReady(settingsRef.current)) return
     const timer = window.setInterval(() => {
       void liveSliceRef.current()
-    }, 30_000)
+    }, 6_000)
     return () => window.clearInterval(timer)
   }, [phase.type])
 
@@ -476,7 +491,7 @@ export function useTranscription() {
     const recorder = recorderRef.current
     if (!recorder || liveBusyRef.current || phase.type !== 'recording') return
     liveBusyRef.current = true
-    const offset = Math.max(0, recordedRef.current - 30)
+    const offset = Math.max(0, recordedRef.current - 6)
     const controller = new AbortController()
     liveAbortRef.current = controller
     try {
@@ -492,7 +507,8 @@ export function useTranscription() {
               filename: 'live.webm',
               apiKey: current.openaiApiKey,
               language: choice,
-              durationSec: 30,
+              durationSec: 6,
+              prompt: vocabularyHint(current),
               signal: controller.signal,
               onStatus,
             })
@@ -502,7 +518,8 @@ export function useTranscription() {
                 filename: 'live.webm',
                 apiKey: current.geminiApiKey,
                 language: choice,
-                durationSec: 30,
+                durationSec: 6,
+                prompt: vocabularyHint(current),
                 signal: controller.signal,
                 onStatus,
               })
@@ -513,7 +530,8 @@ export function useTranscription() {
                 apiKey: current.groqApiKey,
                 model: current.groqWhisper,
                 language: choice,
-                durationSec: 30,
+                durationSec: 6,
+                prompt: vocabularyHint(current),
                 signal: controller.signal,
                 onStatus,
               })
@@ -532,6 +550,11 @@ export function useTranscription() {
     const mark = { id: crypto.randomUUID(), timeSec: recordedRef.current, label: 'Bookmark' }
     bookmarksRef.current = [...bookmarksRef.current, mark]
     setBookmarks(bookmarksRef.current)
+  }
+
+  async function recordCall() {
+    if (phase.type === 'recording') return
+    await startRecording(true)
   }
 
   async function toggleRecording() {
@@ -624,6 +647,7 @@ export function useTranscription() {
     liveLines,
     bookmarks,
     addBookmark,
+    recordCall,
     setOnComplete: useCallback((fn: NonNullable<typeof onCompleteRef.current> | null) => {
       onCompleteRef.current = fn
     }, []),

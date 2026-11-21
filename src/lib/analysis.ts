@@ -8,6 +8,7 @@ import {
   startOfLocalDay,
 } from './dates.ts'
 import { retryDelayMs } from './parts.ts'
+import { vocabularyHint } from './vocab.ts'
 import type { Settings } from './types.ts'
 
 export const OPENAI_ANALYSIS_MODEL = 'gpt-6-astra'
@@ -196,6 +197,8 @@ export async function analyzeTranscript(options: {
     const merged = notes.map((note, index) => `Part ${index + 1}:\n${note}`).join('\n\n')
     prompt = `${meetingDateFacts(options.meetingDate)}\n\nThese notes cover the full meeting in order. Use every part. Keep the usual limits: at most 3 summary bullets, one line per decoder row, crisp to-dos, and at most 4 improvements.\n\n${merged}`
   }
+  const glossary = vocabularyHint(options.settings)
+  if (glossary) prompt = `${glossary}\n\n${prompt}`
   options.onProgress?.('Writing the briefing…')
   const text =
     options.settings.analysisProvider === 'gemini'

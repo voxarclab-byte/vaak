@@ -34,6 +34,8 @@ export class MicRecorder {
   private liveRecorder: MediaRecorder | null = null
   private liveChunks: Blob[] = []
   private liveEnabled = false
+  private extraStreams: MediaStream[] = []
+  private onShareEnded: (() => void) | null = null
   private segmentChunks: Blob[] = []
   private parts: Blob[] = []
   private raf = 0
@@ -49,7 +51,7 @@ export class MicRecorder {
     if (document.visibilityState === 'visible' && !this.stopped) void this.requestWake()
   }
 
-  async start(onLevel: (level: number) => void, options?: { live?: boolean }) {
+  async start(onLevel: (level: number) => void, options?: { live?: boolean; call?: boolean; onShareEnded?: () => void }) {
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error('This browser cannot use a microphone. Upload a file instead.')
     }
@@ -57,13 +59,18 @@ export class MicRecorder {
       throw new Error('This browser cannot record audio. Upload a file instead.')
     }
     this.onLevel = onLevel
-    this.stream = await navigator.mediaDevices.getUserMedia({
-      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-    })
+    this.onShareEnded = options?.onShareEnded ?? null
     this.mime = pickMime()
     this.context = new AudioContext()
-    await this.context.resume()
-    const source = this.context.createMediaStreamSource(this.stream)
+    void this.context.resume()
+    if (options?.call) {
+      await this.openCallMix()
+    } else {
+      this.stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+      })
+    }
+    const source = this.context.createMediaStreamSource(this.stream!)
     this.analyser = this.context.createAnalyser()
     this.analyser.fftSize = 1024
     source.connect(this.analyser)
@@ -73,6 +80,29 @@ export class MicRecorder {
     this.openSegment()
     if (this.liveEnabled) this.openLive()
     this.pumpLevel()
+  }
+
+  /** Mix a shared tab's audio with the microphone. The video track stays alive so the browser keeps the audio. */
+  private async openCallMix() {
+    if (!navigator.mediaDevices.getDisplayMedia) {
+      throw new Error('Recording a call tab works on desktop Chrome, Edge, and Safari.')
+    }
+    const display = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true })
+    if (display.getAudioTracks().length === 0) {
+      display.getTracks().forEach((track) => track.stop())
+      throw new Error('That share had no audio. Choose a browser tab and turn tab audio on.')
+    }
+    const mic = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+    })
+    this.extraStreams = [display, mic]
+    for (const track of display.getTracks()) {
+      track.addEventListener('ended', () => this.onShareEnded?.())
+    }
+    const dest = this.context!.createMediaStreamDestination()
+    this.context!.createMediaStreamSource(new MediaStream(display.getAudioTracks())).connect(dest)
+    this.context!.createMediaStreamSource(mic).connect(dest)
+    this.stream = dest.stream
   }
 
   /** Finish the side recorder and return a self-contained chunk for live transcription. */
@@ -227,6 +257,8 @@ export class MicRecorder {
     this.wakeLock = null
     this.onLevel?.(0)
     this.stream?.getTracks().forEach((track) => track.stop())
+    for (const stream of this.extraStreams) stream.getTracks().forEach((track) => track.stop())
+    this.extraStreams = []
     this.stream = null
     void this.context?.close()
     this.context = null

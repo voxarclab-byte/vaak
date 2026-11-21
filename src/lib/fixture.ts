@@ -97,6 +97,7 @@ export function fixtureMeetings(): Meeting[] {
     speakers: speakersFromIds(speakerIds).map((speaker) =>
       speaker.id === 'speaker-1' ? { ...speaker, name: 'Speaker 1' } : { ...speaker, name: 'Speaker 2' },
     ),
+    speakerSource: 'approximate',
     notes,
     expert: report,
     highlights: [{ id: 'h1', segmentIndex: 4, note: 'Decision still open' }],
@@ -171,6 +172,7 @@ export function fixtureMeetings(): Meeting[] {
     englishSegments: reviewSegments,
     speakerIds: reviewIds,
     speakers: speakersFromIds(reviewIds),
+    speakerSource: 'approximate',
     notes: buildOtterNotes(reviewReport, reviewSegments),
     expert: reviewReport,
     highlights: [],

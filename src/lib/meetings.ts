@@ -38,6 +38,8 @@ export type Meeting = {
   englishSegments: Segment[]
   speakerIds: string[]
   speakers: Speaker[]
+  /** provider = the audio model separated voices. approximate = pauses or a text-only guess. */
+  speakerSource?: 'provider' | 'approximate'
   notes: OtterNotes
   expert: MeetingReport | null
   highlights: Highlight[]

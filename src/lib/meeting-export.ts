@@ -42,6 +42,18 @@ export function meetingBody(meeting: Meeting, view: ViewLanguage): string {
   return lines.filter((line) => line !== undefined).join('\n')
 }
 
+export function actionChecklist(meeting: Meeting, view: ViewLanguage): string {
+  const notes = displayNotes(meeting, view)
+  if (notes.actions.length === 0) return '- [ ] No action items yet\n'
+  return `${notes.actions.map((item) => `- [ ] ${item.task} — ${item.owner}. ${item.deadline}.`).join('\n')}\n`
+}
+
+export function summaryMailto(meeting: Meeting, view: ViewLanguage): string {
+  const notes = displayNotes(meeting, view)
+  const body = [`${meeting.title}`, '', ...notes.summary, '', ...notes.actions.map((item) => `- ${item.task} (${item.owner})`)].join('\n')
+  return `mailto:?subject=${encodeURIComponent(meeting.title)}&body=${encodeURIComponent(body.slice(0, 1500))}`
+}
+
 export function meetingSrt(meeting: Meeting, view: ViewLanguage): string {
   return toSrt(displaySegments(meeting, view), meeting.durationSec)
 }

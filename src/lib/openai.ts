@@ -11,7 +11,7 @@ import {
   type AudioPart,
 } from './parts.ts'
 
-type VerboseSegment = { start?: number; end?: number; text?: string }
+type VerboseSegment = { start?: number; end?: number; text?: string; speaker?: string }
 type VerboseResponse = {
   text?: string
   language?: string
@@ -23,6 +23,7 @@ function shiftSegments(segments: VerboseSegment[] | undefined, offsetSec: number
   return segmentsFromChunks(
     (segments ?? []).map((segment) => ({
       text: segment.text,
+      speaker: segment.speaker,
       timestamp: [(segment.start ?? 0) + offsetSec, segment.end == null ? null : segment.end + offsetSec],
     })),
   )
@@ -74,6 +75,7 @@ export async function transcribeWithOpenAI(options: {
   apiKey: string
   language: LanguageChoice
   durationSec: number
+  prompt?: string
   signal?: AbortSignal
   onStatus: (label: string) => void
 }): Promise<Transcript> {
@@ -85,6 +87,7 @@ export async function transcribeWithOpenAI(options: {
   if (pieces.length === 0) throw new Error('That audio file was empty.')
   const fields: Record<string, string> = {}
   if (options.language !== 'auto') fields.language = options.language
+  if (options.prompt?.trim()) fields.prompt = options.prompt.trim().slice(0, 800)
   const originalParts: string[] = []
   const englishParts: string[] = []
   const originalSegments: Segment[] = []

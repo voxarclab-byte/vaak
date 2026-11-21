@@ -10,6 +10,7 @@ export const DEFAULT_SETTINGS: Settings = {
   groqWhisper: 'whisper-large-v3',
   analysisProvider: 'groq',
   geminiApiKey: '',
+  vocabulary: '',
 }
 
 function isEngine(value: unknown): value is EngineId {
@@ -43,6 +44,7 @@ export function loadSettings(): Settings {
       groqWhisper: isGroqWhisper(record.groqWhisper) ? record.groqWhisper : 'whisper-large-v3',
       analysisProvider: isAnalysisProvider(record.analysisProvider) ? record.analysisProvider : 'groq',
       geminiApiKey: typeof record.geminiApiKey === 'string' ? record.geminiApiKey : '',
+      vocabulary: typeof record.vocabulary === 'string' ? record.vocabulary : '',
     }
   } catch {
     return { ...DEFAULT_SETTINGS }

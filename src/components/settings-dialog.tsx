@@ -173,6 +173,20 @@ export function SettingsDialog({
             }}
             hint="Used for Gemini transcription and, if selected, the briefing."
           />
+          <div>
+            <Label htmlFor="vocabulary">Names and terms</Label>
+            <textarea
+              id="vocabulary"
+              value={settings.vocabulary}
+              onChange={(event) => onChange({ ...settings, vocabulary: event.target.value })}
+              placeholder={'Priya\nLoRA\npgvector'}
+              rows={4}
+              className="mt-1 w-full rounded-xl border border-line bg-paper px-3 py-2 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-leaf/40"
+            />
+            <p className="mt-1 text-xs text-soft">
+              Used when a cloud provider transcribes or writes notes, so names and jargon are spelled the way you write them. Hindi, Tamil, Hinglish, and Tanglish stay as spoken. Stored in this browser only.
+            </p>
+          </div>
         </div>
       </DialogContent>
     </Dialog>

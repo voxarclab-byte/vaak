@@ -10,6 +10,7 @@ export type Segment = {
   start: number
   end: number | null
   text: string
+  speaker?: string
 }
 
 export type Transcript = {
@@ -22,6 +23,8 @@ export type Transcript = {
   originalSegments: Segment[]
   englishSegments: Segment[]
   durationSec: number
+  speakerIds?: string[]
+  speakerSource?: 'provider' | 'approximate'
 }
 
 export type Settings = {
@@ -32,6 +35,8 @@ export type Settings = {
   groqWhisper: GroqWhisperModel
   analysisProvider: AnalysisProvider
   geminiApiKey: string
+  /** Names and jargon, one per line or comma-separated. Stored only in this browser. */
+  vocabulary: string
 }
 
 export type WorkerStatus = {

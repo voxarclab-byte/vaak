@@ -9,11 +9,13 @@ export function meetingFromTranscript(input: {
   fileName: string
   engineLabel: string
   bookmarks: Bookmark[]
+  speakerIds?: string[]
+  speakerSource?: 'provider' | 'approximate'
 }): Meeting {
   const createdAt = Date.now()
   const englishSegments = segmentsOrWhole(input.transcript.englishSegments, input.transcript.englishText, input.transcript.durationSec)
   const originalSegments = segmentsOrWhole(input.transcript.originalSegments, input.transcript.originalText, input.transcript.durationSec)
-  const speakerIds = assignSpeakers(englishSegments)
+  const speakerIds = input.speakerIds && input.speakerIds.length === englishSegments.length ? input.speakerIds : assignSpeakers(englishSegments)
   const base = input.fileName.replace(/\.[a-z0-9]+$/i, '')
   const title =
     base && base !== 'recording'
@@ -36,6 +38,7 @@ export function meetingFromTranscript(input: {
     englishSegments,
     speakerIds,
     speakers: speakersFromIds(speakerIds),
+    speakerSource: input.speakerSource ?? 'approximate',
     notes: notesFromSegments(englishSegments),
     expert: null,
     highlights: [],

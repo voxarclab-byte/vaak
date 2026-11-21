@@ -319,6 +319,7 @@ function SampleView({ onHide }: { onHide: () => void }) {
           groqWhisper: 'whisper-large-v3',
           analysisProvider: 'groq',
           geminiApiKey: '',
+          vocabulary: '',
         }}
         englishText={SAMPLE_TRANSCRIPT.englishText}
         originalText={SAMPLE_TRANSCRIPT.originalText}

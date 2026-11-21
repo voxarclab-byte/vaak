@@ -26,6 +26,7 @@ export async function transcribeWithGemini(options: {
   apiKey: string
   language: LanguageChoice
   durationSec: number
+  prompt?: string
   signal?: AbortSignal
   onStatus: (label: string) => void
 }): Promise<Transcript> {
@@ -45,7 +46,7 @@ export async function transcribeWithGemini(options: {
     const prefix = pieces.length > 1 ? `Part ${index + 1} of ${pieces.length}: ` : ''
     options.onStatus(`${prefix}Transcribing with Gemini…`)
     const spoken = await withPartRetry(
-      () => geminiSpeech(piece, key, options.language, options.signal),
+      () => geminiSpeech(piece, key, options.language, options.signal, options.prompt),
       (ms, reason) =>
         options.onStatus(
           reason === 'rate-limit' ? `${prefix}Gemini is busy. Retrying in ${Math.ceil(ms / 1000)}s…` : `${prefix}Retrying…`,
@@ -80,6 +81,7 @@ async function geminiSpeech(
   apiKey: string,
   language: LanguageChoice,
   signal?: AbortSignal,
+  prompt?: string,
 ): Promise<SpeechJson> {
   const mime = piece.blob.type || mimeFromName(piece.filename)
   const audioPart =
@@ -87,6 +89,7 @@ async function geminiSpeech(
       ? { file_data: { mime_type: mime, file_uri: await uploadGeminiFile(piece, mime, apiKey, signal) } }
       : { inline_data: { mime_type: mime, data: await blobBase64(piece.blob) } }
   const hint = language === 'auto' ? 'Detect the spoken language.' : `The speech is ${language}.`
+  const glossary = prompt?.trim() ? ` ${prompt.trim()}` : ''
   const response = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_AUDIO_MODEL}:generateContent`,
     {
@@ -99,7 +102,7 @@ async function geminiSpeech(
             role: 'user',
             parts: [
               {
-                text: `${hint} Transcribe the audio in the original language. Also give an English translation. If it is already English, repeat it as the translation. Return JSON {"language":"en"|"hi"|"ta"|"other","original":"...","english":"..."}.`,
+                text: `${hint}${glossary} Transcribe the audio in the original language. Also give an English translation. If it is already English, repeat it as the translation. Hindi, Tamil, Hinglish, and Tanglish should stay faithful. Return JSON {"language":"en"|"hi"|"ta"|"other","original":"...","english":"..."}.`,
               },
               audioPart,
             ],

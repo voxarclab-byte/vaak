@@ -2,7 +2,7 @@ import type { Segment } from './types.ts'
 import { cleanTranscript, formatStamp } from './text.ts'
 
 export function segmentsFromChunks(
-  chunks: Array<{ text?: string; timestamp?: Array<number | null> }> | undefined,
+  chunks: Array<{ text?: string; timestamp?: Array<number | null>; speaker?: string }> | undefined,
 ): Segment[] {
   if (!chunks) return []
   return chunks
@@ -14,6 +14,7 @@ export function segmentsFromChunks(
         start: Number.isFinite(start) ? start : 0,
         end: end != null && Number.isFinite(end) ? end : null,
         text: cleanTranscript(chunk.text ?? ''),
+        speaker: chunk.speaker,
       }
     })
     .filter((segment) => segment.text.length > 0)

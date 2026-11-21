@@ -1,28 +1,62 @@
 import { Mic, Search, Trash2 } from 'lucide-react'
 import { useState } from 'react'
+import { toast } from 'sonner'
+import { chatWithModel } from '../lib/ai-extras.ts'
+import { hasAnalysisKey } from '../lib/analysis.ts'
+import { askMeetings, type Citation } from '../lib/chat.ts'
 import { foldersOf, searchMeetings, snippet, type Meeting } from '../lib/meetings.ts'
-import { formatClock } from '../lib/text.ts'
+import { formatClock, formatStamp } from '../lib/text.ts'
+import type { Settings } from '../lib/types.ts'
 import { Button } from './ui/button.tsx'
 import { Input } from './ui/input.tsx'
 
 export function LibraryView({
   meetings,
+  settings,
   onOpen,
   onRename,
   onDelete,
   onRecord,
+  onExportBackup,
+  onImportBackup,
 }: {
   meetings: Meeting[]
+  settings: Settings
   onOpen: (id: string) => void
   onRename: (meeting: Meeting, title: string) => void
   onDelete: (id: string) => void
   onRecord: () => void
+  onExportBackup: () => void
+  onImportBackup: (file: File) => void
 }) {
   const [query, setQuery] = useState('')
   const [folder, setFolder] = useState<string | null>(null)
   const [pendingDelete, setPendingDelete] = useState<string | null>(null)
+  const [question, setQuestion] = useState('')
+  const [answer, setAnswer] = useState('')
+  const [citations, setCitations] = useState<Citation[]>([])
   const folders = foldersOf(meetings)
   const shown = searchMeetings(meetings, query, folder)
+
+  async function askAll() {
+    const text = question.trim()
+    if (!text) return
+    const local = askMeetings(
+      text,
+      meetings.map((meeting) => ({ id: meeting.id, title: meeting.title, segments: meeting.englishSegments })),
+    )
+    let spoken = local.answer
+    if (hasAnalysisKey(settings) && local.citations.length > 0) {
+      try {
+        spoken = await chatWithModel(settings, text, local.citations)
+      } catch {
+        spoken = local.answer
+      }
+    }
+    setAnswer(spoken)
+    setCitations(local.citations)
+    if (local.citations.length === 0) toast('Nothing in the saved transcripts matches that.')
+  }
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-4">
@@ -47,6 +81,53 @@ export function LibraryView({
         {folders.map((name) => (
           <FolderChip key={name} label={name} selected={folder === name} onClick={() => setFolder(name)} />
         ))}
+      </div>
+      <form
+        className="mt-4 flex flex-col gap-2 sm:flex-row"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void askAll()
+        }}
+      >
+        <Input value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask your meetings" aria-label="Ask your meetings" />
+        <Button type="submit" variant="clay" className="shrink-0">
+          Ask
+        </Button>
+      </form>
+      {answer ? (
+        <div className="mt-3 rounded-2xl border border-line bg-card p-3 text-sm text-ink">
+          <p>{answer}</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {citations.map((citation) => (
+              <button
+                key={`${citation.meetingId}-${citation.start}`}
+                type="button"
+                className="rounded-full border border-clay/40 px-2 py-0.5 text-xs text-clay"
+                onClick={() => onOpen(citation.meetingId)}
+              >
+                {citation.title} · {formatStamp(citation.start)}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" onClick={onExportBackup}>
+          Encrypted backup
+        </Button>
+        <label className="inline-flex h-9 cursor-pointer items-center rounded-full border border-line bg-card px-3 text-[13px] text-ink">
+          Import backup
+          <input
+            className="sr-only"
+            type="file"
+            accept=".vaak,application/octet-stream"
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              event.target.value = ''
+              if (file) onImportBackup(file)
+            }}
+          />
+        </label>
       </div>
       {shown.length === 0 ? (
         <div className="mt-8 rounded-3xl border border-dashed border-line px-5 py-10 text-center">

@@ -1,6 +1,6 @@
 import { Settings } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { Toaster } from 'sonner'
+import { toast, Toaster } from 'sonner'
 import { LibraryView } from './components/library-view.tsx'
 import { MeetingView } from './components/meeting-view.tsx'
 import { RecordScreen } from './components/record-screen.tsx'
@@ -8,6 +8,7 @@ import { SettingsDialog } from './components/settings-dialog.tsx'
 import { Button } from './components/ui/button.tsx'
 import { useTranscription } from './hooks/use-transcription.ts'
 import { buildOtterNotes } from './lib/otter.ts'
+import { decryptBackup, encryptBackup } from './lib/backup.ts'
 import { deleteMeeting, getAudio, getMeeting, listMeetings, putAudio, putMeeting, seedLibrary } from './lib/idb.ts'
 import { meetingFromTranscript } from './lib/save-meeting.ts'
 import type { Meeting } from './lib/meetings.ts'
@@ -43,7 +44,11 @@ export default function App() {
   useEffect(() => {
     app.setOnComplete((payload) => {
       void (async () => {
-        const meeting = meetingFromTranscript(payload)
+        const meeting = meetingFromTranscript({
+          ...payload,
+          speakerIds: payload.speakerIds,
+          speakerSource: payload.speakerSource,
+        })
         pendingId.current = meeting.id
         await putMeeting(meeting)
         if (payload.parts.length > 0) await putAudio(meeting.id, payload.parts)
@@ -98,6 +103,45 @@ export default function App() {
     (app.settings.engine === 'openai' && !app.settings.openaiApiKey.trim()) ||
     (app.settings.engine === 'groq' && !app.settings.groqApiKey.trim()) ||
     (app.settings.engine === 'gemini' && !app.settings.geminiApiKey.trim())
+  async function exportBackup() {
+    const passphrase = window.prompt('Choose a passphrase for this backup. You will need it on the other device.')
+    if (!passphrase || passphrase.trim().length < 4) return
+    const rows = await listMeetings()
+    const audio: Record<string, string[]> = {}
+    for (const meeting of rows) {
+      const parts = await getAudio(meeting.id)
+      audio[meeting.id] = await Promise.all(parts.map((part) => blobToBase64(part)))
+    }
+    const blob = await encryptBackup(JSON.stringify({ version: 1, meetings: rows, audio }), passphrase.trim())
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'vaak-backup.vaak'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+    toast.success('Backup downloaded')
+  }
+
+  async function importBackup(file: File) {
+    const passphrase = window.prompt('Passphrase for this backup')
+    if (!passphrase) return
+    try {
+      const json = await decryptBackup(file, passphrase.trim())
+      const parsed = JSON.parse(json) as { meetings?: Meeting[]; audio?: Record<string, string[]> }
+      for (const meeting of parsed.meetings ?? []) await putMeeting(meeting)
+      for (const [id, parts] of Object.entries(parsed.audio ?? {})) {
+        const blobs = parts.map((part) => base64ToBlob(part)).filter((part) => part.size > 0)
+        if (blobs.length > 0) await putAudio(id, blobs)
+      }
+      await refresh()
+      toast.success('Backup imported')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'The backup could not be opened.')
+    }
+  }
+
   const cloudLive =
     (app.settings.engine === 'groq' && app.settings.groqApiKey.trim().length > 0) ||
     (app.settings.engine === 'openai' && app.settings.openaiApiKey.trim().length > 0) ||
@@ -141,6 +185,7 @@ export default function App() {
           liveLines={app.liveLines}
           bookmarks={app.bookmarks}
           onBookmark={app.addBookmark}
+          onRecordCall={() => void app.recordCall()}
           cloudLive={cloudLive}
         />
       ) : openMeeting ? (
@@ -159,10 +204,13 @@ export default function App() {
       ) : (
         <LibraryView
           meetings={meetings}
+          settings={app.settings}
           onOpen={(id) => (window.location.hash = `#/m/${id}`)}
           onRename={(meeting, title) => void putMeeting({ ...meeting, title }).then(refresh)}
           onDelete={(id) => void deleteMeeting(id).then(refresh)}
           onRecord={() => (window.location.hash = '#/record')}
+          onExportBackup={() => void exportBackup()}
+          onImportBackup={(file) => void importBackup(file)}
         />
       )}
 
@@ -180,6 +228,25 @@ export default function App() {
       <Toaster position="top-center" theme="dark" />
     </div>
   )
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const value = String(reader.result ?? '')
+      resolve(value.split(',')[1] ?? '')
+    }
+    reader.onerror = () => reject(reader.error ?? new Error('Could not read audio.'))
+    reader.readAsDataURL(blob)
+  })
+}
+
+function base64ToBlob(value: string): Blob {
+  const binary = atob(value)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
+  return new Blob([bytes], { type: 'audio/webm' })
 }
 
 function Mark() {
