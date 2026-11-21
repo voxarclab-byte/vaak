@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { BROWSER_MODELS } from '../lib/models.ts'
 import { GEMINI_ANALYSIS_MODEL, GROQ_ANALYSIS_MODEL, OPENAI_ANALYSIS_MODEL } from '../lib/analysis.ts'
 import { GEMINI_AUDIO_MODEL } from '../lib/gemini.ts'
+import { cloudEnabled, googleSignInUrl, hostedEnabled, sendMagicLink } from '../lib/cloud.ts'
 import type { AnalysisProvider, BrowserModelId, Settings } from '../lib/types.ts'
 import { Button } from './ui/button.tsx'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog.tsx'
@@ -19,7 +20,7 @@ export function SettingsDialog({
   settings: Settings
   onChange: (settings: Settings) => void
 }) {
-  const [show, setShow] = useState<'groq' | 'openai' | 'gemini' | null>(null)
+  const [show, setShow] = useState<'groq' | 'openai' | 'gemini' | 'assembly' | 'deepgram' | 'recall' | null>(null)
 
   function setGroqKey(value: string) {
     const groqApiKey = value.trim()
@@ -63,9 +64,35 @@ export function SettingsDialog({
           <EngineCard
             selected={settings.engine === 'gemini'}
             title="Gemini"
-            body={`${GEMINI_AUDIO_MODEL}. Long audio is sent in parts, or through the Files API when a part is large.`}
+            body={`${GEMINI_AUDIO_MODEL}. Can separate voices from the audio. Long audio is sent in parts.`}
             onClick={() => onChange({ ...settings, engine: 'gemini' })}
           />
+          <EngineCard
+            selected={settings.engine === 'assemblyai'}
+            title="AssemblyAI"
+            body="True speaker diarization. Audio is sent to AssemblyAI with your key."
+            onClick={() => onChange({ ...settings, engine: 'assemblyai', speakerMode: 'assemblyai' })}
+          />
+          <EngineCard
+            selected={settings.engine === 'deepgram'}
+            title="Deepgram"
+            body="True speaker diarization. Audio is sent to Deepgram with your key."
+            onClick={() => onChange({ ...settings, engine: 'deepgram', speakerMode: 'deepgram' })}
+          />
+        </div>
+
+        <p className="mt-4 text-xs font-medium tracking-wide text-soft uppercase">Speaker separation</p>
+        <div className="mt-2 grid gap-2">
+          {(
+            [
+              ['auto', 'Automatic', 'Gemini, AssemblyAI, or Deepgram when that engine or key is selected. Otherwise an approximate split.'],
+              ['assemblyai', 'AssemblyAI', 'Label voices with AssemblyAI even if another engine writes the words.'],
+              ['deepgram', 'Deepgram', 'Label voices with Deepgram even if another engine writes the words.'],
+              ['approximate', 'Approximate only', 'Pauses and a text guess. Nothing extra is uploaded for speakers.'],
+            ] as const
+          ).map(([id, title, body]) => (
+            <EngineCard key={id} selected={settings.speakerMode === id} title={title} body={body} onClick={() => onChange({ ...settings, speakerMode: id })} />
+          ))}
         </div>
 
         {settings.engine === 'browser' ? (
@@ -171,8 +198,78 @@ export function SettingsDialog({
                 ...(!geminiApiKey && settings.engine === 'gemini' ? { engine: 'browser' as const } : {}),
               })
             }}
-            hint="Used for Gemini transcription and, if selected, the briefing."
+            hint="Used for Gemini transcription, speaker separation, and the briefing."
           />
+          <KeyField
+            id="assembly-key"
+            label="AssemblyAI API key"
+            placeholder="…"
+            value={settings.assemblyApiKey}
+            shown={show === 'assembly'}
+            onToggle={() => setShow((current) => (current === 'assembly' ? null : 'assembly'))}
+            onChange={(value) => {
+              const assemblyApiKey = value.trim()
+              onChange({
+                ...settings,
+                assemblyApiKey,
+                ...(!assemblyApiKey && settings.engine === 'assemblyai' ? { engine: 'browser' as const } : {}),
+              })
+            }}
+            hint="Used only if you choose AssemblyAI. Stored in this browser."
+          />
+          <KeyField
+            id="deepgram-key"
+            label="Deepgram API key"
+            placeholder="…"
+            value={settings.deepgramApiKey}
+            shown={show === 'deepgram'}
+            onToggle={() => setShow((current) => (current === 'deepgram' ? null : 'deepgram'))}
+            onChange={(value) => {
+              const deepgramApiKey = value.trim()
+              onChange({
+                ...settings,
+                deepgramApiKey,
+                ...(!deepgramApiKey && settings.engine === 'deepgram' ? { engine: 'browser' as const } : {}),
+              })
+            }}
+            hint="Used only if you choose Deepgram. Stored in this browser."
+          />
+          <KeyField
+            id="recall-key"
+            label="Recall.ai API key"
+            placeholder="…"
+            value={settings.recallApiKey}
+            shown={show === 'recall'}
+            onToggle={() => setShow((current) => (current === 'recall' ? null : 'recall'))}
+            onChange={(value) => onChange({ ...settings, recallApiKey: value.trim() })}
+            hint="Sends a bot to a Zoom, Meet, or Teams link. The meeting URL and audio go to Recall.ai, not to Voxarc."
+          />
+          <label className="block text-xs text-soft">
+            Recall region
+            <select
+              className="mt-1 w-full rounded-xl border border-line bg-paper px-3 py-2 text-sm text-ink"
+              value={settings.recallRegion}
+              onChange={(event) => onChange({ ...settings, recallRegion: event.target.value as Settings['recallRegion'] })}
+            >
+              <option value="us-west-2">US West</option>
+              <option value="eu-central-1">EU Central</option>
+              <option value="ap-northeast-1">Asia Pacific</option>
+            </select>
+          </label>
+          <label className="flex items-start gap-2 text-xs text-soft">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={settings.hostedOptIn}
+              onChange={(event) => onChange({ ...settings, hostedOptIn: event.target.checked })}
+            />
+            <span>If Ram has turned on hosted mode, use the free Vaak quota instead of my own key. Off unless this site was built with that mode. {hostedEnabled() ? 'This build has hosted mode.' : 'This build does not.'}</span>
+          </label>
+          {cloudEnabled() ? (
+            <CloudSignIn />
+          ) : (
+            <p className="text-xs text-soft">Accounts, sync, and team sharing are off. Vaak works without them. SETUP.md explains how to turn them on.</p>
+          )}
           <div>
             <Label htmlFor="vocabulary">Names and terms</Label>
             <textarea
@@ -190,6 +287,35 @@ export function SettingsDialog({
         </div>
       </DialogContent>
     </Dialog>
+  )
+}
+
+function CloudSignIn() {
+  const [email, setEmail] = useState('')
+  const [note, setNote] = useState('')
+  return (
+    <div className="rounded-2xl border border-line p-3">
+      <p className="text-sm font-medium text-ink">Optional account</p>
+      <p className="mt-1 text-xs text-soft">Magic link or Google. Shared meetings are visible to workspace members. Private sync is encrypted on this device.</p>
+      <div className="mt-2 flex gap-2">
+        <Input value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" aria-label="Email" />
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            void sendMagicLink(email)
+              .then(() => setNote('Check your email for the link.'))
+              .catch((error: unknown) => setNote(error instanceof Error ? error.message : 'Could not send the link.'))
+          }}
+        >
+          Email link
+        </Button>
+      </div>
+      <a className="mt-2 inline-block text-xs text-clay underline" href={googleSignInUrl()}>
+        Continue with Google
+      </a>
+      {note ? <p className="mt-2 text-xs text-ink">{note}</p> : null}
+    </div>
   )
 }
 

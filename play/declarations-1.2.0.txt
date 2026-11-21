@@ -1,0 +1,46 @@
+Play Console declarations for Vaak 1.2.0 (io.voxarc.vaak)
+
+Permissions in the manifest
+- android.permission.INTERNET
+- android.permission.RECORD_AUDIO
+- android.permission.FOREGROUND_SERVICE
+- android.permission.FOREGROUND_SERVICE_MICROPHONE
+- android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION
+- android.permission.POST_NOTIFICATIONS
+
+Foreground service
+- Service: io.voxarc.vaak.RecordService
+- Types: microphone and mediaProjection
+- A notification stays visible while recording ("Vaak is recording")
+- Declaration: foreground service is used to record a meeting the user started, including microphone audio and, when the user accepts the system capture prompt, audio playing on the device (Android 10+)
+- This is not used for ads, analytics, or background surveillance
+
+Microphone
+- Purpose: record the user's meeting
+- Audio is stored on device until the user transcribes it
+- Not used while the app is closed unless the user has started a recording, which keeps the foreground notification up
+
+Media projection
+- The system capture dialog is shown only after the user taps Android call audio
+- Used to record playback audio (a call on speaker) via AudioPlaybackCapture
+- Not used to capture the screen image
+
+Notifications
+- One ongoing recording notification so Android allows the foreground microphone service
+- No marketing notifications
+
+Data safety (additions on top of the existing local-only answers)
+- Audio is still not collected by Voxarc's servers in the default app
+- If the user opts into hosted mode, audio is sent to the configured function and then to Groq
+- If the user turns on cloud sync, meeting text and optional audio are stored in their Supabase project. Private rows are ciphertext. Shared rows are readable by workspace members
+- Account email is collected only if the user creates an optional account
+- Recall.ai, AssemblyAI, and Deepgram receive audio only when the user pastes that provider's key and uses the feature
+
+App content
+- Target audience: not children
+- Ads: none
+- News: no
+- Government: no
+
+Signing
+- Upload the bundle signed with the existing upload key. Do not create a new upload key.

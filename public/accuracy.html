@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Vaak accuracy</title>
+    <style>
+      body { margin: 0; background: #090909; color: #f6f1e7; font-family: "Segoe UI", sans-serif; }
+      main { max-width: 40rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+      a { color: #e07a4c; }
+      table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+      th, td { text-align: left; padding: 0.45rem 0; border-bottom: 1px solid #2c261f; }
+      .soft { color: #b5a89a; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p class="soft">Vaak</p>
+      <h1>Accuracy</h1>
+      <p class="soft">Word error rate on a small public set: English, Hindi, Tamil, and Hinglish. Lower is better. Provider rows stay empty until you run the script with your own keys. Numbers are never invented.</p>
+      <table id="results"><tbody><tr><td>Loading…</td></tr></tbody></table>
+      <p><a href="./">Back to Vaak</a></p>
+    </main>
+    <script>
+      fetch('./bench/results.json')
+        .then((response) => response.json())
+        .then((data) => {
+          const rows = [['Set', 'Engine', 'Status', 'WER']]
+          for (const item of data.runs || []) rows.push([item.set, item.engine, item.status, item.wer == null ? '—' : String(item.wer)])
+          document.querySelector('#results').innerHTML = rows
+            .map((row, index) => `<tr>${row.map((cell) => `<${index ? 'td' : 'th'}>${cell}</${index ? 'td' : 'th'}>`).join('')}</tr>`)
+            .join('')
+        })
+        .catch(() => {
+          document.querySelector('#results').innerHTML = '<tr><td>No results file yet. Run npm run bench.</td></tr>'
+        })
+    </script>
+  </body>
+</html>

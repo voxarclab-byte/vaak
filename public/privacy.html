@@ -46,10 +46,16 @@
       <h2>The Android app</h2>
       <p>The Android package is a Trusted Web Activity. It opens this site in Chrome. It does not add a second copy of your meetings.</p>
 
+      <p>The Android app records in a WebView so it can capture the microphone, and on Android 10 or newer the audio playing on the phone, with a visible notification. That recording stays on the device until you transcribe it.</p>
+
       <h2>Calls, live text, names, and backups</h2>
       <p>On a computer you can record a browser tab, such as a Zoom, Meet, or Teams tab, mixed with your microphone. That audio stays on this device unless you have saved your own API key and chosen Groq, OpenAI, or Gemini.</p>
       <p>While you are recording with a cloud key, Vaak sends a short slice of audio to that provider about every six seconds so text can appear, then runs a full pass when you stop. Names and terms you save in Settings are included in those requests and in the notes. They stay in this browser.</p>
       <p>An encrypted backup is a file you download. Vaak encrypts it with a passphrase you choose, on this device. Voxarc cannot open it. Importing a backup reads that file only on the device you import it to.</p>
+
+      <h2>Optional accounts and a meeting bot</h2>
+      <p>Speaker separation with AssemblyAI or Deepgram sends the audio to that company with the key you paste. A Recall.ai bot sends the meeting link, and then the call audio, to Recall.ai with your key. Voxarc does not receive those.</p>
+      <p>Accounts, cloud sync, and team sharing stay off unless this site is built with a Supabase project. If you turn sync on, private meetings are encrypted in the browser before upload. Meetings you share with a workspace are readable by those teammates and by the database operator. Comments are stored with that project. Hosted transcription, if Ram enables it, sends audio through a small function using his provider key, limited by a free quota. There is no payment flow.</p>
 
       <h2>Contact</h2>
       <p>Questions about this policy: <a href="mailto:Ram@voxarc.io">Ram@voxarc.io</a>.</p>

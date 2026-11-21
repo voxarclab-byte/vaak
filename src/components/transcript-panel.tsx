@@ -6,6 +6,7 @@ import { AnalysisBlock, type AnalysisPhase } from './analysis-panel.tsx'
 import { Progress } from './ui/progress.tsx'
 import { segmentsOrWhole, textsMatch, toSrt, toTxt } from '../lib/export.ts'
 import { formatClock, formatStamp } from '../lib/text.ts'
+import { DEFAULT_SETTINGS } from '../lib/storage.ts'
 import type { Settings, Transcript } from '../lib/types.ts'
 import type { Phase, RunResult } from '../hooks/use-transcription.ts'
 
@@ -311,16 +312,7 @@ function SampleView({ onHide }: { onHide: () => void }) {
       </div>
       <AnalysisBlock
         phase={{ status: 'ready', report }}
-        settings={{
-          engine: 'browser',
-          browserModel: 'small',
-          openaiApiKey: '',
-          groqApiKey: '',
-          groqWhisper: 'whisper-large-v3',
-          analysisProvider: 'groq',
-          geminiApiKey: '',
-          vocabulary: '',
-        }}
+        settings={DEFAULT_SETTINGS}
         englishText={SAMPLE_TRANSCRIPT.englishText}
         originalText={SAMPLE_TRANSCRIPT.originalText}
         sameText={false}

@@ -1,0 +1,146 @@
+{
+  "note": "Blank WER means that engine was not run. Do not fill these in by hand.",
+  "selfCheckWer": 0,
+  "runs": [
+    {
+      "set": "english",
+      "engine": "whisper-tiny",
+      "status": "not-run",
+      "wer": null,
+      "reason": "Local Whisper was not executed in this environment. Add short wavs under bench/audio and extend this script before treating a number as a score."
+    },
+    {
+      "set": "english",
+      "engine": "assemblyai",
+      "status": "not-run",
+      "wer": null,
+      "reason": "No assemblyai key in the environment. WER is left blank on purpose."
+    },
+    {
+      "set": "english",
+      "engine": "deepgram",
+      "status": "not-run",
+      "wer": null,
+      "reason": "No deepgram key in the environment. WER is left blank on purpose."
+    },
+    {
+      "set": "english",
+      "engine": "gemini",
+      "status": "not-run",
+      "wer": null,
+      "reason": "No gemini key in the environment. WER is left blank on purpose."
+    },
+    {
+      "set": "english",
+      "engine": "groq",
+      "status": "not-run",
+      "wer": null,
+      "reason": "No groq key in the environment. WER is left blank on purpose."
+    },
+    {
+      "set": "hindi",
+      "engine": "whisper-tiny",
+      "status": "not-run",
+      "wer": null,
+      "reason": "Local Whisper was not executed in this environment. Add short wavs under bench/audio and extend this script before treating a number as a score."
+    },
+    {
+      "set": "hindi",
+      "engine": "assemblyai",
+      "status": "not-run",
+      "wer": null,
+      "reason": "No assemblyai key in the environment. WER is left blank on purpose."
+    },
+    {
+      "set": "hindi",
+      "engine": "deepgram",
+      "status": "not-run",
+      "wer": null,
+      "reason": "No deepgram key in the environment. WER is left blank on purpose."
+    },
+    {
+      "set": "hindi",
+      "engine": "gemini",
+      "status": "not-run",
+      "wer": null,
+      "reason": "No gemini key in the environment. WER is left blank on purpose."
+    },
+    {
+      "set": "hindi",
+      "engine": "groq",
+      "status": "not-run",
+      "wer": null,
+      "reason": "No groq key in the environment. WER is left blank on purpose."
+    },
+    {
+      "set": "tamil",
+      "engine": "whisper-tiny",
+      "status": "not-run",
+      "wer": null,
+      "reason": "Local Whisper was not executed in this environment. Add short wavs under bench/audio and extend this script before treating a number as a score."
+    },
+    {
+      "set": "tamil",
+      "engine": "assemblyai",
+      "status": "not-run",
+      "wer": null,
+      "reason": "No assemblyai key in the environment. WER is left blank on purpose."
+    },
+    {
+      "set": "tamil",
+      "engine": "deepgram",
+      "status": "not-run",
+      "wer": null,
+      "reason": "No deepgram key in the environment. WER is left blank on purpose."
+    },
+    {
+      "set": "tamil",
+      "engine": "gemini",
+      "status": "not-run",
+      "wer": null,
+      "reason": "No gemini key in the environment. WER is left blank on purpose."
+    },
+    {
+      "set": "tamil",
+      "engine": "groq",
+      "status": "not-run",
+      "wer": null,
+      "reason": "No groq key in the environment. WER is left blank on purpose."
+    },
+    {
+      "set": "hinglish",
+      "engine": "whisper-tiny",
+      "status": "not-run",
+      "wer": null,
+      "reason": "Local Whisper was not executed in this environment. Add short wavs under bench/audio and extend this script before treating a number as a score."
+    },
+    {
+      "set": "hinglish",
+      "engine": "assemblyai",
+      "status": "not-run",
+      "wer": null,
+      "reason": "No assemblyai key in the environment. WER is left blank on purpose."
+    },
+    {
+      "set": "hinglish",
+      "engine": "deepgram",
+      "status": "not-run",
+      "wer": null,
+      "reason": "No deepgram key in the environment. WER is left blank on purpose."
+    },
+    {
+      "set": "hinglish",
+      "engine": "gemini",
+      "status": "not-run",
+      "wer": null,
+      "reason": "No gemini key in the environment. WER is left blank on purpose."
+    },
+    {
+      "set": "hinglish",
+      "engine": "groq",
+      "status": "not-run",
+      "wer": null,
+      "reason": "No groq key in the environment. WER is left blank on purpose."
+    }
+  ]
+}

@@ -1,8 +1,10 @@
 export type LanguageChoice = 'auto' | 'en' | 'hi' | 'ta'
 export type BrowserModelId = 'tiny' | 'base' | 'small'
-export type EngineId = 'browser' | 'openai' | 'groq' | 'gemini'
+export type EngineId = 'browser' | 'openai' | 'groq' | 'gemini' | 'assemblyai' | 'deepgram'
 export type AnalysisProvider = 'groq' | 'openai' | 'gemini'
 export type GroqWhisperModel = 'whisper-large-v3' | 'whisper-large-v3-turbo'
+export type SpeakerMode = 'auto' | 'assemblyai' | 'deepgram' | 'approximate'
+export type RecallRegion = 'us-west-2' | 'eu-central-1' | 'ap-northeast-1'
 export type CodeMix = 'hinglish' | 'tanglish' | null
 export type LanguageSource = 'manual' | 'detected' | 'code-mix'
 
@@ -35,8 +37,14 @@ export type Settings = {
   groqWhisper: GroqWhisperModel
   analysisProvider: AnalysisProvider
   geminiApiKey: string
-  /** Names and jargon, one per line or comma-separated. Stored only in this browser. */
   vocabulary: string
+  assemblyApiKey: string
+  deepgramApiKey: string
+  speakerMode: SpeakerMode
+  recallApiKey: string
+  recallRegion: RecallRegion
+  /** When hosted mode is configured, the user can opt in to the owner's quota. */
+  hostedOptIn: boolean
 }
 
 export type WorkerStatus = {

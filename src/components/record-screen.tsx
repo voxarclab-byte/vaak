@@ -1,7 +1,10 @@
+import { useState } from 'react'
 import { Bookmark } from 'lucide-react'
 import { ControlPanel } from './control-panel.tsx'
 import { Button } from './ui/button.tsx'
 import { formatStamp } from '../lib/text.ts'
+import { cloudEnabled, hostedEnabled } from '../lib/cloud.ts'
+import { sendRecallBot, recallTranscript } from '../lib/recall.ts'
 import type { Settings } from '../lib/types.ts'
 import type { AudioMeta, Phase } from '../hooks/use-transcription.ts'
 import type { LanguageChoice } from '../lib/types.ts'
@@ -22,6 +25,7 @@ export function RecordScreen({
   bookmarks,
   onBookmark,
   onRecordCall,
+  onImportBot,
   cloudLive,
 }: {
   language: LanguageChoice
@@ -39,9 +43,13 @@ export function RecordScreen({
   bookmarks: Array<{ id: string; timeSec: number; label: string }>
   onBookmark: () => void
   onRecordCall: () => void
+  onImportBot: (text: string, title: string) => void
   cloudLive: boolean
 }) {
   const recording = phase.type === 'recording'
+  const [meetingUrl, setMeetingUrl] = useState('')
+  const [botNote, setBotNote] = useState('')
+  const native = typeof window !== 'undefined' && 'VaakNative' in window
   return (
     <div className="mx-auto grid w-full max-w-6xl gap-5 px-4 py-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
       <div>
@@ -93,6 +101,45 @@ export function RecordScreen({
           ))}
           {liveLines.length === 0 && recording ? <li className="text-sm text-soft">Listening…</li> : null}
         </ul>
+        <div className="mt-6 rounded-2xl border border-line p-3">
+          <h2 className="text-xs font-medium tracking-[0.16em] text-soft uppercase">Send a bot</h2>
+          <p className="mt-2 text-sm text-soft">
+            Paste a Zoom, Meet, or Teams link. Vaak asks Recall.ai to join. This needs your Recall key
+            {cloudEnabled() ? ' and the configured helper.' : '. With no helper deployed, the browser calls Recall directly and may be blocked.'}
+          </p>
+          <input
+            value={meetingUrl}
+            onChange={(event) => setMeetingUrl(event.target.value)}
+            placeholder="https://meet.google.com/…"
+            aria-label="Meeting link"
+            className="mt-3 w-full rounded-xl border border-line bg-paper px-3 py-2 text-sm text-ink"
+          />
+          <Button
+            className="mt-2"
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setBotNote('Asking Recall.ai to join…')
+              void sendRecallBot({ meetingUrl, apiKey: settings.recallApiKey, region: settings.recallRegion })
+                .then(async (bot) => {
+                  setBotNote(`Bot ${bot.id.slice(0, 8)} is ${bot.status}. Checking for a transcript…`)
+                  const later = await recallTranscript({ botId: bot.id, apiKey: settings.recallApiKey, region: settings.recallRegion })
+                  if (later.text.trim()) onImportBot(later.text, 'Recall meeting')
+                  else setBotNote(`Bot status: ${later.status}. Import again from Settings when the call has ended, or open the Recall dashboard.`)
+                })
+                .catch((error: unknown) => setBotNote(error instanceof Error ? error.message : 'The bot could not be sent.'))
+            }}
+          >
+            Send bot
+          </Button>
+          {botNote ? <p className="mt-2 text-sm text-ink">{botNote}</p> : null}
+          {native ? (
+            <p className="mt-3 text-xs text-soft">This Android build can record the mic, and playback audio on Android 10+, without leaving the app.</p>
+          ) : null}
+          {hostedEnabled() && settings.hostedOptIn ? (
+            <p className="mt-2 text-xs text-soft">Hosted mode is on. Transcription can use the free Vaak quota instead of your key.</p>
+          ) : null}
+        </div>
         {phase.type === 'working' ? (
           <p className="mt-4 text-sm text-ink">
             {phase.label}

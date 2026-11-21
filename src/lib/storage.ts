@@ -11,10 +11,16 @@ export const DEFAULT_SETTINGS: Settings = {
   analysisProvider: 'groq',
   geminiApiKey: '',
   vocabulary: '',
+  assemblyApiKey: '',
+  deepgramApiKey: '',
+  speakerMode: 'auto',
+  recallApiKey: '',
+  recallRegion: 'us-west-2',
+  hostedOptIn: false,
 }
 
 function isEngine(value: unknown): value is EngineId {
-  return value === 'browser' || value === 'openai' || value === 'groq' || value === 'gemini'
+  return value === 'browser' || value === 'openai' || value === 'groq' || value === 'gemini' || value === 'assemblyai' || value === 'deepgram'
 }
 
 function isModel(value: unknown): value is BrowserModelId {
@@ -23,6 +29,14 @@ function isModel(value: unknown): value is BrowserModelId {
 
 function isAnalysisProvider(value: unknown): value is AnalysisProvider {
   return value === 'groq' || value === 'openai' || value === 'gemini'
+}
+
+function isSpeakerMode(value: unknown): value is Settings['speakerMode'] {
+  return value === 'auto' || value === 'assemblyai' || value === 'deepgram' || value === 'approximate'
+}
+
+function isRecallRegion(value: unknown): value is Settings['recallRegion'] {
+  return value === 'us-west-2' || value === 'eu-central-1' || value === 'ap-northeast-1'
 }
 
 function isGroqWhisper(value: unknown): value is Settings['groqWhisper'] {
@@ -45,6 +59,12 @@ export function loadSettings(): Settings {
       analysisProvider: isAnalysisProvider(record.analysisProvider) ? record.analysisProvider : 'groq',
       geminiApiKey: typeof record.geminiApiKey === 'string' ? record.geminiApiKey : '',
       vocabulary: typeof record.vocabulary === 'string' ? record.vocabulary : '',
+      assemblyApiKey: typeof record.assemblyApiKey === 'string' ? record.assemblyApiKey : '',
+      deepgramApiKey: typeof record.deepgramApiKey === 'string' ? record.deepgramApiKey : '',
+      speakerMode: isSpeakerMode(record.speakerMode) ? record.speakerMode : 'auto',
+      recallApiKey: typeof record.recallApiKey === 'string' ? record.recallApiKey : '',
+      recallRegion: isRecallRegion(record.recallRegion) ? record.recallRegion : 'us-west-2',
+      hostedOptIn: record.hostedOptIn === true,
     }
   } catch {
     return { ...DEFAULT_SETTINGS }

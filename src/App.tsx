@@ -27,6 +27,7 @@ export default function App() {
   const app = useTranscription()
   const hash = useHash()
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [welcome, setWelcome] = useState(() => localStorage.getItem('vaak.welcomed.v1') !== '1')
   const [meetings, setMeetings] = useState<Meeting[]>([])
   const [openMeeting, setOpenMeeting] = useState<Meeting | null>(null)
   const [audioUrls, setAudioUrls] = useState<string[]>([])
@@ -102,7 +103,9 @@ export default function App() {
   const needsKey =
     (app.settings.engine === 'openai' && !app.settings.openaiApiKey.trim()) ||
     (app.settings.engine === 'groq' && !app.settings.groqApiKey.trim()) ||
-    (app.settings.engine === 'gemini' && !app.settings.geminiApiKey.trim())
+    (app.settings.engine === 'gemini' && !app.settings.geminiApiKey.trim()) ||
+    (app.settings.engine === 'assemblyai' && !app.settings.assemblyApiKey.trim()) ||
+    (app.settings.engine === 'deepgram' && !app.settings.deepgramApiKey.trim())
   async function exportBackup() {
     const passphrase = window.prompt('Choose a passphrase for this backup. You will need it on the other device.')
     if (!passphrase || passphrase.trim().length < 4) return
@@ -142,6 +145,40 @@ export default function App() {
     }
   }
 
+  async function importBot(text: string, title: string) {
+    const transcript = {
+      languageCode: 'en',
+      languageName: 'English',
+      languageSource: 'detected' as const,
+      codeMix: null,
+      originalText: text,
+      englishText: text,
+      originalSegments: [{ start: 0, end: null, text }],
+      englishSegments: [{ start: 0, end: null, text }],
+      durationSec: 0,
+      speakerSource: 'provider' as const,
+    }
+    const meeting = meetingFromTranscript({ transcript, fileName: title, engineLabel: 'Recall.ai', bookmarks: [] })
+    meeting.title = title
+    await putMeeting(meeting)
+    await refresh()
+    window.location.hash = `#/m/${meeting.id}`
+  }
+
+  useEffect(() => {
+    const win = window as unknown as {
+      vaakOnNativeAudio?: (audio: string, note: string) => void
+    }
+    win.vaakOnNativeAudio = (audio) => {
+      if (!audio) return
+      const binary = atob(audio)
+      const bytes = new Uint8Array(binary.length)
+      for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
+      const file = new File([bytes], 'android-recording.m4a', { type: 'audio/mp4' })
+      void app.takeFile(file)
+    }
+  }, [app])
+
   const cloudLive =
     (app.settings.engine === 'groq' && app.settings.groqApiKey.trim().length > 0) ||
     (app.settings.engine === 'openai' && app.settings.openaiApiKey.trim().length > 0) ||
@@ -168,6 +205,25 @@ export default function App() {
           </div>
         </div>
       </header>
+      {welcome ? (
+        <div className="no-print border-b border-line bg-card">
+          <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center">
+            <p className="text-sm text-ink">
+              Vaak keeps recordings on this device. Add a key only if you want Groq, AssemblyAI, Deepgram, or a meeting bot. No account is required.
+            </p>
+            <Button
+              size="sm"
+              variant="clay"
+              onClick={() => {
+                localStorage.setItem('vaak.welcomed.v1', '1')
+                setWelcome(false)
+              }}
+            >
+              Got it
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       {hash.startsWith('#/record') ? (
         <RecordScreen
@@ -186,6 +242,7 @@ export default function App() {
           bookmarks={app.bookmarks}
           onBookmark={app.addBookmark}
           onRecordCall={() => void app.recordCall()}
+          onImportBot={(text, title) => void importBot(text, title)}
           cloudLive={cloudLive}
         />
       ) : openMeeting ? (
@@ -221,6 +278,10 @@ export default function App() {
         and the briefing. No account, no server.{' '}
         <a className="underline underline-offset-2" href="./privacy.html">
           Privacy
+        </a>
+        {' · '}
+        <a className="underline underline-offset-2" href="./accuracy.html">
+          Accuracy
         </a>
       </footer>
 

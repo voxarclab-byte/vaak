@@ -1,0 +1,18 @@
+[
+  {
+    "id": "english",
+    "reference": "The train to Madurai leaves at seven thirty."
+  },
+  {
+    "id": "hindi",
+    "reference": "गाड़ी मदुरै के लिए साढ़े सात बजे चलेगी।"
+  },
+  {
+    "id": "tamil",
+    "reference": "மதுரை ரயில் ஏழரை மணிக்கு புறப்படும்."
+  },
+  {
+    "id": "hinglish",
+    "reference": "Priya, RAG service ko production mein aaj daalna hai."
+  }
+]

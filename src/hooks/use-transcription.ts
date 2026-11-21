@@ -8,7 +8,9 @@ import {
 import { analyzeTranscript, hasAnalysisKey } from '../lib/analysis.ts'
 import type { AnalysisPhase } from '../components/analysis-panel.tsx'
 import { friendlyModelError } from '../lib/errors.ts'
+import { transcribeWithAssembly } from '../lib/assembly.ts'
 import { resolveSpeakers } from '../lib/diarize.ts'
+import { transcribeWithDeepgram } from '../lib/deepgram.ts'
 import { transcribeWithGemini } from '../lib/gemini.ts'
 import { transcribeWithGroq } from '../lib/groq.ts'
 import { transcribeWithOpenAI } from '../lib/openai.ts'
@@ -63,6 +65,8 @@ function engineLabel(settings: Settings): string {
   }
   if (settings.engine === 'openai') return 'OpenAI · whisper-1'
   if (settings.engine === 'gemini') return 'Gemini · 2.5 Flash'
+  if (settings.engine === 'assemblyai') return 'AssemblyAI · speakers'
+  if (settings.engine === 'deepgram') return 'Deepgram · speakers'
   const names = { tiny: 'Tiny', base: 'Base', small: 'Small' } as const
   return `In browser · Whisper ${names[settings.browserModel]}`
 }
@@ -245,7 +249,11 @@ export function useTranscription() {
             ? await runGroq(file, capture, durationSec, choice, id)
             : current.engine === 'gemini'
               ? await runGemini(file, capture, durationSec, choice, id)
-              : await runBrowser(capture, durationSec, current, choice, id)
+              : current.engine === 'assemblyai'
+                ? await runAssembly(file, durationSec, choice, id)
+                : current.engine === 'deepgram'
+                  ? await runDeepgram(file, durationSec, choice, id)
+                  : await runBrowser(capture, durationSec, current, choice, id)
       if (id !== requestRef.current) return
       const ready = {
         transcript,
@@ -336,6 +344,32 @@ export function useTranscription() {
       language: choice,
       durationSec,
       prompt: vocabularyHint(settingsRef.current),
+      signal: controller.signal,
+      onStatus: statusFor(id),
+    })
+  }
+
+  function runDeepgram(file: Blob, durationSec: number, choice: LanguageChoice, id: number) {
+    const controller = new AbortController()
+    abortRef.current = controller
+    return transcribeWithDeepgram({
+      file,
+      apiKey: settingsRef.current.deepgramApiKey,
+      language: choice,
+      durationSec,
+      signal: controller.signal,
+      onStatus: statusFor(id),
+    })
+  }
+
+  function runAssembly(file: Blob, durationSec: number, choice: LanguageChoice, id: number) {
+    const controller = new AbortController()
+    abortRef.current = controller
+    return transcribeWithAssembly({
+      file,
+      apiKey: settingsRef.current.assemblyApiKey,
+      language: choice,
+      durationSec,
       signal: controller.signal,
       onStatus: statusFor(id),
     })
@@ -658,5 +692,7 @@ function cloudReady(settings: Settings): boolean {
   if (settings.engine === 'groq') return settings.groqApiKey.trim().length > 0
   if (settings.engine === 'openai') return settings.openaiApiKey.trim().length > 0
   if (settings.engine === 'gemini') return settings.geminiApiKey.trim().length > 0
+  if (settings.engine === 'assemblyai') return settings.assemblyApiKey.trim().length > 0
+  if (settings.engine === 'deepgram') return settings.deepgramApiKey.trim().length > 0
   return false
 }

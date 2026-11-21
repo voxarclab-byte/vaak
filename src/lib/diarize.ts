@@ -1,3 +1,5 @@
+import { transcribeWithAssembly } from './assembly.ts'
+import { transcribeWithDeepgram } from './deepgram.ts'
 import { GEMINI_AUDIO_MODEL } from './gemini.ts'
 import { PART_SECONDS } from './parts.ts'
 import { assignSpeakers, speakersFromIds, type Speaker } from './speakers.ts'
@@ -34,6 +36,14 @@ export async function resolveSpeakers(options: {
   signal?: AbortSignal
 }): Promise<Diarized> {
   const tagged = speakerIdsFromSegments(options.segments)
+  if (tagged && options.settings.speakerMode !== 'assemblyai' && options.settings.speakerMode !== 'deepgram') {
+    return pack(tagged, 'provider')
+  }
+  if (options.settings.speakerMode === 'approximate') return pack(assignSpeakers(options.segments), 'approximate')
+
+  const overlay = await externalTurns(options)
+  if (overlay) return pack(assignFromTurns(options.segments, overlay), 'provider')
+
   if (tagged) return pack(tagged, 'provider')
 
   if (options.engine === 'gemini' && options.settings.geminiApiKey.trim() && options.parts && options.parts.length > 0) {
@@ -67,6 +77,47 @@ function normalizeSpeakerId(value: string | undefined): string {
   if (number) return `speaker-${number}`
   if (raw.startsWith('speaker-')) return raw
   return 'speaker-1'
+}
+
+async function externalTurns(options: {
+  settings: Settings
+  parts?: Blob[]
+  signal?: AbortSignal
+}): Promise<Array<{ start: number; end: number; speaker: string }> | null> {
+  const mode = options.settings.speakerMode
+  const blob = options.parts?.[0]
+  if (!blob) return null
+  if (mode === 'assemblyai' && options.settings.assemblyApiKey.trim()) {
+    const transcript = await transcribeWithAssembly({
+      file: blob,
+      apiKey: options.settings.assemblyApiKey,
+      language: 'auto',
+      durationSec: 0,
+      signal: options.signal,
+      onStatus: () => undefined,
+    })
+    return transcript.englishSegments.map((segment) => ({
+      start: segment.start,
+      end: segment.end ?? segment.start,
+      speaker: segment.speaker || 'speaker-1',
+    }))
+  }
+  if (mode === 'deepgram' && options.settings.deepgramApiKey.trim()) {
+    const transcript = await transcribeWithDeepgram({
+      file: blob,
+      apiKey: options.settings.deepgramApiKey,
+      language: 'auto',
+      durationSec: 0,
+      signal: options.signal,
+      onStatus: () => undefined,
+    })
+    return transcript.englishSegments.map((segment) => ({
+      start: segment.start,
+      end: segment.end ?? segment.start,
+      speaker: segment.speaker || 'speaker-1',
+    }))
+  }
+  return null
 }
 
 async function geminiTurns(parts: Blob[], apiKey: string, signal?: AbortSignal): Promise<Array<{ start: number; end: number; speaker: string }>> {
