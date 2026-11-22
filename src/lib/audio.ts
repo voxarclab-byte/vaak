@@ -60,7 +60,7 @@ export class MicRecorder {
     }
     this.onLevel = onLevel
     this.onShareEnded = options?.onShareEnded ?? null
-    this.mime = pickMime()
+    this.mime = pickMime() || 'audio/mp4'
     this.context = new AudioContext()
     void this.context.resume()
     if (options?.call) {
@@ -119,7 +119,8 @@ export class MicRecorder {
   private openLive() {
     if (!this.stream || this.stopped) return
     this.liveChunks = []
-    const recorder = new MediaRecorder(this.stream, { mimeType: this.mime, audioBitsPerSecond: BITRATE })
+    const recorder = createRecorder(this.stream, this.mime)
+    this.mime = recorder.mimeType || this.mime
     recorder.ondataavailable = (event) => {
       if (event.data.size > 0) this.liveChunks.push(event.data)
     }
@@ -142,7 +143,8 @@ export class MicRecorder {
   private openSegment() {
     if (!this.stream || this.stopped) return
     this.segmentChunks = []
-    const recorder = new MediaRecorder(this.stream, { mimeType: this.mime, audioBitsPerSecond: BITRATE })
+    const recorder = createRecorder(this.stream, this.mime)
+    this.mime = recorder.mimeType || this.mime
     recorder.ondataavailable = (event) => {
       if (event.data.size > 0) this.segmentChunks.push(event.data)
     }
@@ -267,11 +269,30 @@ export class MicRecorder {
 }
 
 function pickMime(): string {
-  const types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus']
+  const android = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent)
+  const types = android
+    ? ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg']
+    : ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus']
+  if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') return ''
   for (const type of types) {
     if (MediaRecorder.isTypeSupported(type)) return type
   }
-  return 'audio/webm'
+  return ''
+}
+
+function createRecorder(stream: MediaStream, mime: string): MediaRecorder {
+  const attempts = mime ? [mime, 'audio/mp4', ''] : ['audio/mp4', '']
+  let last: unknown
+  for (const type of attempts) {
+    try {
+      return type
+        ? new MediaRecorder(stream, { mimeType: type, audioBitsPerSecond: BITRATE })
+        : new MediaRecorder(stream)
+    } catch (error) {
+      last = error
+    }
+  }
+  throw last instanceof Error ? last : new Error('This device cannot record audio in a supported format.')
 }
 
 export function micErrorMessage(error: unknown): string {

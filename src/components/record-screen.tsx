@@ -21,6 +21,7 @@ export function RecordScreen({
   takeFile,
   loadSample,
   cancel,
+  error,
   liveLines,
   bookmarks,
   onBookmark,
@@ -39,6 +40,7 @@ export function RecordScreen({
   takeFile: (file: File) => void
   loadSample: (file: string, fileName: string) => void
   cancel: () => void
+  error: string | null
   liveLines: Array<{ start: number; text: string }>
   bookmarks: Array<{ id: string; timeSec: number; label: string }>
   onBookmark: () => void
@@ -65,6 +67,7 @@ export function RecordScreen({
           takeFile={takeFile}
           loadSample={loadSample}
           cancel={cancel}
+          error={error}
         />
         {recording ? (
           <Button className="mt-3 w-full" variant="outline" onClick={onBookmark}>
@@ -73,7 +76,7 @@ export function RecordScreen({
           </Button>
         ) : (
           <Button className="mt-3 w-full" variant="outline" onClick={onRecordCall}>
-            Record a call tab
+            {native ? 'Record call audio' : 'Record a call tab'}
           </Button>
         )}
         <p className="mt-2 text-xs leading-relaxed text-soft">
@@ -99,7 +102,8 @@ export function RecordScreen({
               Bookmark {formatStamp(mark.timeSec)}
             </li>
           ))}
-          {liveLines.length === 0 && recording ? <li className="text-sm text-soft">Listening…</li> : null}
+          {native && recording ? <li className="text-sm text-soft">Recording on this phone. The transcript is created when you stop.</li> : null}
+          {liveLines.length === 0 && recording && !native ? <li className="text-sm text-soft">Listening…</li> : null}
         </ul>
         <div className="mt-6 rounded-2xl border border-line p-3">
           <h2 className="text-xs font-medium tracking-[0.16em] text-soft uppercase">Send a bot</h2>

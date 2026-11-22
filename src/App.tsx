@@ -169,13 +169,19 @@ export default function App() {
     const win = window as unknown as {
       vaakOnNativeAudio?: (audio: string, note: string) => void
     }
-    win.vaakOnNativeAudio = (audio) => {
-      if (!audio) return
+    win.vaakOnNativeAudio = (audio, note) => {
+      if (!audio) {
+        app.failNative(note || 'The microphone did not start. Allow the microphone and notifications, then tap Record again.')
+        return
+      }
       const binary = atob(audio)
       const bytes = new Uint8Array(binary.length)
       for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
-      const file = new File([bytes], 'android-recording.m4a', { type: 'audio/mp4' })
-      void app.takeFile(file)
+      const wav = note === 'Android recording' && audio.startsWith('UklGR')
+      const file = new File([bytes], wav ? 'android-recording.wav' : 'android-recording.m4a', {
+        type: wav ? 'audio/wav' : 'audio/mp4',
+      })
+      void app.ingestRecording(file)
     }
   }, [app])
 
@@ -238,6 +244,7 @@ export default function App() {
           takeFile={(file) => void app.takeFile(file)}
           loadSample={(file, name) => void app.loadSample(file, name)}
           cancel={app.cancel}
+          error={app.error}
           liveLines={app.liveLines}
           bookmarks={app.bookmarks}
           onBookmark={app.addBookmark}

@@ -98,6 +98,7 @@ export function useTranscription() {
   const recordedRef = useRef(0)
   const stopRef = useRef<() => Promise<void>>(async () => {})
   const liveAbortRef = useRef<AbortController | null>(null)
+  const nativeRef = useRef(false)
   const liveBusyRef = useRef(false)
   const liveSliceRef = useRef<() => Promise<void>>(async () => undefined)
   const bookmarksRef = useRef<Array<{ id: string; timeSec: number; label: string }>>([])
@@ -461,6 +462,25 @@ export function useTranscription() {
   async function startRecording(call = false) {
     if (phase.type === 'working') return
     setError(null)
+    const bridge = androidBridge()
+    if (bridge) {
+      nativeRef.current = true
+      recordedRef.current = 0
+      bookmarksRef.current = []
+      setBookmarks([])
+      setLiveLines([])
+      setRecordedSeconds(0)
+      setPhase({ type: 'recording' })
+      try {
+        if (call) bridge.startCallAudio()
+        else bridge.startMic()
+      } catch (caught) {
+        nativeRef.current = false
+        setPhase({ type: 'idle' })
+        setError(micErrorMessage(caught))
+      }
+      return
+    }
     setPhase({ type: 'working', label: call ? 'Choose the call tab and turn on its audio…' : 'Requesting the microphone…', progress: null })
     const recorder = new MicRecorder()
     try {
@@ -481,6 +501,24 @@ export function useTranscription() {
   }
 
   async function stopRecording() {
+    if (nativeRef.current) {
+      nativeRef.current = false
+      setLevel(0)
+      setPhase({ type: 'working', label: 'Finishing the recording…', progress: null })
+      const bridge = androidBridge()
+      if (!bridge) {
+        setPhase({ type: 'idle' })
+        setError('The Android recorder is not available. Allow the microphone and try again.')
+        return
+      }
+      try {
+        bridge.stop()
+      } catch (caught) {
+        setPhase({ type: 'idle' })
+        setError(micErrorMessage(caught))
+      }
+      return
+    }
     const recorder = recorderRef.current
     if (!recorder) return
     recorderRef.current = null
@@ -624,6 +662,33 @@ export function useTranscription() {
     }
   }
 
+  async function ingestRecording(file: File) {
+    setError(null)
+    setPhase({ type: 'working', label: 'Reading the recording…', progress: null })
+    try {
+      const pcm = await decodeFileTo16k(file)
+      await runCapture({
+        fileName: file.name,
+        durationSec: pcm.length / SAMPLE_RATE,
+        pcm,
+        parts: [file],
+        completeParts: false,
+        heard: true,
+      })
+    } catch (caught) {
+      setPhase({ type: 'idle' })
+      setError(decodeErrorMessage(caught))
+    }
+  }
+
+  function failNative(message: string) {
+    nativeRef.current = false
+    recorderRef.current = null
+    setLevel(0)
+    setPhase({ type: 'idle' })
+    setError(message)
+  }
+
   async function loadSample(file: string, fileName: string) {
     if (phase.type === 'recording' || phase.type === 'working') return
     setPhase({ type: 'working', label: 'Loading the sample…', progress: null })
@@ -671,6 +736,8 @@ export function useTranscription() {
     toggleRecording,
     takeFile,
     loadSample,
+    ingestRecording,
+    failNative,
     cancel,
     showSampleReport,
     hideSampleReport,
@@ -686,6 +753,25 @@ export function useTranscription() {
       onCompleteRef.current = fn
     }, []),
   }
+}
+
+function androidBridge(): {
+  isAvailable?: () => boolean
+  startMic: () => void
+  startCallAudio: () => void
+  stop: () => void
+} | null {
+  const native = (window as unknown as {
+    VaakNative?: {
+      isAvailable?: () => boolean
+      startMic: () => void
+      startCallAudio: () => void
+      stop: () => void
+    }
+  }).VaakNative
+  if (!native || typeof native.startMic !== 'function' || typeof native.stop !== 'function') return null
+  if (typeof native.isAvailable === 'function' && !native.isAvailable()) return null
+  return native
 }
 
 function cloudReady(settings: Settings): boolean {

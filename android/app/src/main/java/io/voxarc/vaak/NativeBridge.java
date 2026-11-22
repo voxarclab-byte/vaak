@@ -20,12 +20,12 @@ public class NativeBridge {
 
     @JavascriptInterface
     public void startMic() {
-        activity.runOnUiThread(() -> RecordService.startMic(activity));
+        activity.runOnUiThread(activity::beginMic);
     }
 
     @JavascriptInterface
     public void startCallAudio() {
-        activity.runOnUiThread(activity::requestProjection);
+        activity.runOnUiThread(activity::beginCallAudio);
     }
 
     @JavascriptInterface

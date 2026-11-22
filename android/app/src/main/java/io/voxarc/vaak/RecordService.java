@@ -15,7 +15,10 @@ import android.media.MediaRecorder;
 import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
+import android.util.Log;
 import android.webkit.WebView;
 
 import java.io.ByteArrayOutputStream;
@@ -29,19 +32,25 @@ public class RecordService extends Service {
     private static Thread playbackThread;
     private static File output;
     private static volatile boolean playbackRunning;
+    private static int pendingCode;
+    private static Intent pendingData;
+    private MediaProjection projection;
 
-    static void startMic(Context context) {
+    static void startMic(Context context, WebView view) {
+        webView = view;
         Intent intent = new Intent(context, RecordService.class);
         intent.setAction("mic");
         if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent);
         else context.startService(intent);
     }
 
-    static void startPlayback(Context context, int resultCode, Intent data) {
+    static void startPlayback(Context context, WebView view, int resultCode, Intent data) {
+        webView = view;
+        // Keep the original consent Intent. Re-parceling it through startService drops the audio grant.
+        pendingCode = resultCode;
+        pendingData = data;
         Intent intent = new Intent(context, RecordService.class);
         intent.setAction("playback");
-        intent.putExtra("resultCode", resultCode);
-        intent.putExtra("data", data);
         if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent);
         else context.startService(intent);
     }
@@ -62,20 +71,36 @@ public class RecordService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        String action = intent == null ? "" : intent.getAction();
+        if (intent == null) return START_STICKY;
+        String action = intent.getAction() == null ? "" : intent.getAction();
         if ("stop".equals(action)) {
             finish();
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf();
             return START_NOT_STICKY;
         }
-        becomeForeground("playback".equals(action));
-        if ("playback".equals(action) && Build.VERSION.SDK_INT >= 29) {
-            int code = intent.getIntExtra("resultCode", 0);
-            Intent data = intent.getParcelableExtra("data");
-            startPlaybackCapture(code, data);
-        } else {
-            startMicrophone();
+        try {
+            becomeForeground("playback".equals(action));
+            if ("playback".equals(action) && Build.VERSION.SDK_INT >= 29) {
+                int code = pendingCode;
+                Intent data = pendingData;
+                pendingData = null;
+                startPlaybackCapture(code, data);
+            } else {
+                startMicrophone();
+            }
+        } catch (Exception error) {
+            Log.e("Vaak", "recording failed", error);
+            String message = "playback".equals(action)
+                ? "Call audio did not start. Allow screen capture when Android asks, then try again."
+                : "Recording could not start. Allow the microphone and notifications, then try again.";
+            NativeBridge.deliver(webView, null, message);
+            try {
+                stopForeground(STOP_FOREGROUND_REMOVE);
+            } catch (Exception ignored) {
+                // startForeground may not have run.
+            }
+            stopSelf();
         }
         return START_STICKY;
     }
@@ -103,30 +128,49 @@ public class RecordService extends Service {
         }
     }
 
-    private void startMicrophone() {
+    private void startMicrophone() throws Exception {
         stopMachines();
         output = new File(getCacheDir(), "vaak-native.m4a");
-        recorder = new MediaRecorder();
-        recorder.setAudioSource(MediaRecorder.AudioSource.MIC);
-        recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
-        recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
-        recorder.setOutputFile(output.getAbsolutePath());
+        if (output.exists() && !output.delete()) output = new File(getCacheDir(), "vaak-native-" + System.currentTimeMillis() + ".m4a");
+        MediaRecorder next = new MediaRecorder();
+        recorder = next;
         try {
-            recorder.prepare();
-            recorder.start();
+            next.setAudioSource(MediaRecorder.AudioSource.MIC);
+            next.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
+            next.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
+            next.setOutputFile(output.getAbsolutePath());
+            next.prepare();
+            next.start();
         } catch (Exception error) {
-            NativeBridge.deliver(webView, null, "Microphone could not start.");
+            try {
+                next.release();
+            } catch (Exception ignored) {
+                // prepare failed before a usable recorder existed.
+            }
+            if (recorder == next) recorder = null;
+            throw error;
         }
     }
 
     private void startPlaybackCapture(int resultCode, Intent data) {
-        if (Build.VERSION.SDK_INT < 29 || data == null) return;
+        if (Build.VERSION.SDK_INT < 29 || data == null) {
+            throw new IllegalStateException("Call audio needs a screen-capture result.");
+        }
         stopMachines();
         MediaProjectionManager manager = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
-        MediaProjection projection = manager.getMediaProjection(resultCode, data);
+        projection = manager.getMediaProjection(resultCode, data);
+        if (projection == null) throw new IllegalStateException("The system did not share call audio.");
+        projection.registerCallback(new MediaProjection.Callback() {
+            @Override
+            public void onStop() {
+                playbackRunning = false;
+            }
+        }, new Handler(Looper.getMainLooper()));
+        // Playback capture only accepts media, game, and unknown usages. Voice-call audio is blocked by Android.
         AudioPlaybackCaptureConfiguration config = new AudioPlaybackCaptureConfiguration.Builder(projection)
             .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
-            .addMatchingUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+            .addMatchingUsage(AudioAttributes.USAGE_GAME)
+            .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
             .build();
         int rate = 16000;
         int min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
@@ -184,6 +228,15 @@ public class RecordService extends Service {
             } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
             }
+            playbackThread = null;
+        }
+        if (projection != null) {
+            try {
+                projection.stop();
+            } catch (Exception ignored) {
+                // The system may already have stopped the capture.
+            }
+            projection = null;
         }
         byte[] bytes = null;
         if (output != null && output.exists()) {
@@ -202,6 +255,15 @@ public class RecordService extends Service {
 
     private void stopMachines() {
         playbackRunning = false;
+        if (recorder != null) {
+            try {
+                recorder.stop();
+            } catch (Exception ignored) {
+                // Nothing was captured yet.
+            }
+            recorder.release();
+            recorder = null;
+        }
     }
 
     private static byte[] wav(byte[] pcm, int rate) {

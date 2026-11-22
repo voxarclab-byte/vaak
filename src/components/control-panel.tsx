@@ -26,6 +26,7 @@ export function ControlPanel({
   takeFile,
   loadSample,
   cancel,
+  error,
 }: {
   language: LanguageChoice
   setLanguage: (language: LanguageChoice) => void
@@ -38,6 +39,7 @@ export function ControlPanel({
   takeFile: (file: File) => void
   loadSample: (file: string, fileName: string) => void
   cancel: () => void
+  error?: string | null
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [dragOver, setDragOver] = useState(false)
@@ -93,7 +95,11 @@ export function ControlPanel({
           className={`flex h-24 w-24 items-center justify-center rounded-full text-white transition-colors focus-visible:ring-2 focus-visible:ring-clay/40 focus-visible:outline-none disabled:opacity-45 ${
             recording ? 'record-live bg-clay' : 'bg-clay hover:bg-clay-deep'
           }`}
-          onClick={toggleRecording}
+          onClick={(event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            toggleRecording()
+          }}
           disabled={busy}
           aria-pressed={recording}
           aria-label={recording ? 'Stop recording' : 'Start recording'}
@@ -104,8 +110,13 @@ export function ControlPanel({
           className={`mt-3 font-medium tabular-nums ${nearLimit ? 'text-lg text-clay-deep' : 'text-ink'} ${recording ? 'text-lg' : 'text-sm'}`}
           aria-live="polite"
         >
-          {recording ? `${clock} / ${formatClock(MAX_RECORD_SECONDS)}` : busy ? 'Working' : 'Record'}
+          {recording ? `${clock} / ${formatClock(MAX_RECORD_SECONDS)}` : busy && phase.type === 'working' ? phase.label : 'Record'}
         </p>
+        {error ? (
+          <p className="mt-2 max-w-xs text-center text-sm text-clay" role="alert">
+            {error}
+          </p>
+        ) : null}
         <p className={`max-w-[16rem] text-center text-xs ${nearLimit ? 'font-medium text-clay-deep' : 'text-soft'}`}>
           {nearLimit
             ? 'About to hit 60:00. Recording stops and keeps the audio.'

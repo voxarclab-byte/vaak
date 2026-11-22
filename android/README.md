@@ -1,6 +1,6 @@
 # Vaak Android (Trusted Web Activity)
 
-Package `io.voxarc.vaak`, version `1.2.0` (versionCode 4). minSdk 24, targetSdk 36. The activity is a WebView so the page can start on-device microphone and playback-audio capture. It still opens `https://waxen-arbor-9wgb.here.now/`.
+Package `io.voxarc.vaak`, version `1.2.1` (versionCode 5). minSdk 24, targetSdk 36. The activity is a WebView. Record uses a foreground microphone service, and call audio uses the system capture consent dialog on Android 10 or newer.
 
 The upload keystore is not in this folder. It is `vaak-upload-keystore.jks`, kept with `keystore-info.txt`. Copy `keystore.properties.example` to `keystore.properties` and point it at that keystore before `./gradlew bundleRelease`.
 
