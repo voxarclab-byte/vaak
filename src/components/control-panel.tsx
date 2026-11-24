@@ -2,6 +2,7 @@ import { LoaderCircle, Mic, Square, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { ChangeEvent, DragEvent } from 'react'
 import { Button } from './ui/button.tsx'
+import { isIosApp } from '../lib/platform.ts'
 import { SAMPLES } from '../lib/samples.ts'
 import { formatClock, MAX_RECORD_SECONDS, WARN_RECORD_SECONDS } from '../lib/text.ts'
 import type { LanguageChoice, Settings } from '../lib/types.ts'
@@ -42,6 +43,7 @@ export function ControlPanel({
   error?: string | null
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
+  const ios = isIosApp()
   const [dragOver, setDragOver] = useState(false)
   const busy = phase.type === 'working'
   const recording = phase.type === 'recording'
@@ -122,7 +124,9 @@ export function ControlPanel({
           {nearLimit
             ? 'About to hit 60:00. Recording stops and keeps the audio.'
             : recording
-              ? 'Keep this tab in front. The screen stays awake when the browser allows it.'
+              ? ios
+                ? 'Recording continues if you lock the phone or switch apps.'
+                : 'Keep this tab in front. The screen stays awake when the browser allows it.'
               : 'Up to 60:00'}
         </p>
         {recording ? (
@@ -144,7 +148,7 @@ export function ControlPanel({
         onDrop={onDrop}
       >
         <Upload className="mx-auto h-4 w-4 text-soft" />
-        <p className="mt-2 text-sm text-ink">Drop mp3, wav, m4a, webm, or ogg</p>
+        <p className="mt-2 text-sm text-ink">{ios ? 'Import audio · mp3, wav, m4a, webm, or ogg' : 'Drop mp3, wav, m4a, webm, or ogg'}</p>
         <Button
           className="mt-3"
           variant="outline"
@@ -184,7 +188,11 @@ export function ControlPanel({
       </div>
 
       <p className="mt-5 text-xs leading-relaxed text-soft">
-        {settings.engine === 'browser'
+        {ios && settings.engine === 'browser'
+          ? 'Speech recognition runs on this iPhone. Audio is not uploaded.'
+          : ios
+            ? `Audio is sent to ${engineName(settings.engine)} only after you agree. Your key stays on this iPhone.`
+            : settings.engine === 'browser'
           ? 'Audio stays on this device. An hour is processed in 30-second steps and can take a long time. The first run downloads Whisper.'
           : settings.engine === 'groq'
             ? 'Audio is sent to Groq in about 10-minute parts, each under 25 MB. A failed part is retried. Your key stays in this browser.'
@@ -199,6 +207,15 @@ export function ControlPanel({
       ) : null}
     </section>
   )
+}
+
+function engineName(engine: Settings['engine']): string {
+  if (engine === 'groq') return 'Groq'
+  if (engine === 'openai') return 'OpenAI'
+  if (engine === 'gemini') return 'Gemini'
+  if (engine === 'assemblyai') return 'AssemblyAI'
+  if (engine === 'deepgram') return 'Deepgram'
+  return 'the provider'
 }
 
 function RecordingPlayback({ urls }: { urls: string[] }) {

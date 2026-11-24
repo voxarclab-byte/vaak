@@ -896,6 +896,7 @@ export function useTranscription() {
 
 function browserEngineLabel(settings: Settings): string {
   const names = { tiny: 'Tiny', base: 'Base', small: 'Small' } as const
+  if (isIosApp()) return `On iPhone · Whisper ${names[settings.browserModel]}`
   return `In browser · Whisper ${names[settings.browserModel]}`
 }
 

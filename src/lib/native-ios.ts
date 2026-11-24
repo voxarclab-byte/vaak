@@ -11,12 +11,20 @@ export type SpeechResult = {
   segments: SpeechSegment[]
 }
 
+export type IosExportFormat = 'txt' | 'md' | 'pdf' | 'srt' | 'vaak' | 'docx'
+
 export type VaakIosPlugin = {
   startRecording: () => Promise<{ started: boolean }>
   stopRecording: () => Promise<{ path: string; durationSec: number }>
   stageAudio: (options: { base64: string; filename: string }) => Promise<{ path: string }>
   transcribe: (options: { path: string; language: string }) => Promise<SpeechResult>
-  exportDocument: (options: { filename: string; text: string; format: 'txt' | 'md' | 'pdf' }) => Promise<{ shared: boolean }>
+  exportDocument: (options: {
+    filename: string
+    text: string
+    format: IosExportFormat
+    title?: string
+    base64?: string
+  }) => Promise<{ shared: boolean }>
   notifyFinished: (options: { title: string; body: string }) => Promise<void>
   consumeStartRequest: () => Promise<{ start: boolean }>
   addListener: {
@@ -57,9 +65,15 @@ export async function notifyTranscriptReady(fileName: string): Promise<void> {
   }
 }
 
-export async function exportIosDocument(filename: string, text: string, format: 'txt' | 'md' | 'pdf'): Promise<boolean> {
+export async function exportIosDocument(
+  filename: string,
+  text: string,
+  format: IosExportFormat,
+  options: { title?: string; blob?: Blob } = {},
+): Promise<boolean> {
   const native = vaakIos()
   if (!native) return false
-  await native.exportDocument({ filename, text, format })
-  return true
+  const base64 = options.blob ? await blobToBase64(options.blob) : undefined
+  const result = await native.exportDocument({ filename, text, format, title: options.title, base64 })
+  return result?.shared === true
 }

@@ -99,7 +99,7 @@ export function SettingsDialog({
           ))}
         </div>
 
-        {settings.engine === 'browser' ? (
+        {settings.engine === 'browser' && !ios ? (
           <div className="mt-4 grid gap-2">
             {(Object.keys(BROWSER_MODELS) as BrowserModelId[]).map((id) => {
               const model = BROWSER_MODELS[id]
@@ -173,7 +173,7 @@ export function SettingsDialog({
                 <a className="underline underline-offset-2" href="https://console.groq.com/keys" target="_blank" rel="noreferrer">
                   console.groq.com
                 </a>
-                . Stored in this browser only.
+                . {ios ? 'Stored on this iPhone only.' : 'Stored in this browser only.'}
               </>
             }
           />
@@ -219,7 +219,7 @@ export function SettingsDialog({
                 ...(!assemblyApiKey && settings.engine === 'assemblyai' ? { engine: 'browser' as const } : {}),
               })
             }}
-            hint="Used only if you choose AssemblyAI. Stored in this browser."
+            hint={ios ? 'Used only if you choose AssemblyAI. Stored on this iPhone.' : 'Used only if you choose AssemblyAI. Stored in this browser.'}
           />
           <KeyField
             id="deepgram-key"
@@ -236,7 +236,7 @@ export function SettingsDialog({
                 ...(!deepgramApiKey && settings.engine === 'deepgram' ? { engine: 'browser' as const } : {}),
               })
             }}
-            hint="Used only if you choose Deepgram. Stored in this browser."
+            hint={ios ? 'Used only if you choose Deepgram. Stored on this iPhone.' : 'Used only if you choose Deepgram. Stored in this browser.'}
           />
           {ios ? null : (
           <KeyField
@@ -293,7 +293,7 @@ export function SettingsDialog({
               className="mt-1 w-full rounded-xl border border-line bg-paper px-3 py-2 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-leaf/40"
             />
             <p className="mt-1 text-xs text-soft">
-              Used when a cloud provider transcribes or writes notes, so names and jargon are spelled the way you write them. Hindi, Tamil, Hinglish, and Tanglish stay as spoken. Stored in this browser only.
+              Used when a cloud provider transcribes or writes notes, so names and jargon are spelled the way you write them. Hindi, Tamil, Hinglish, and Tanglish stay as spoken. {ios ? 'Stored on this iPhone only.' : 'Stored in this browser only.'}
             </p>
           </div>
         </div>

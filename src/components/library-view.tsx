@@ -5,6 +5,7 @@ import { chatWithModel } from '../lib/ai-extras.ts'
 import { hasAnalysisKey } from '../lib/analysis.ts'
 import { askMeetings, type Citation } from '../lib/chat.ts'
 import { foldersOf, searchMeetings, snippet, type Meeting } from '../lib/meetings.ts'
+import { isIosApp } from '../lib/platform.ts'
 import { formatClock, formatStamp } from '../lib/text.ts'
 import type { Settings } from '../lib/types.ts'
 import { Button } from './ui/button.tsx'
@@ -19,8 +20,10 @@ export function LibraryView({
   onRecord,
   onExportBackup,
   onImportBackup,
+  loading = false,
 }: {
   meetings: Meeting[]
+  loading?: boolean
   settings: Settings
   onOpen: (id: string) => void
   onRename: (meeting: Meeting, title: string) => void
@@ -29,6 +32,7 @@ export function LibraryView({
   onExportBackup: () => void
   onImportBackup: (file: File) => void
 }) {
+  const ios = isIosApp()
   const [query, setQuery] = useState('')
   const [folder, setFolder] = useState<string | null>(null)
   const [pendingDelete, setPendingDelete] = useState<string | null>(null)
@@ -129,11 +133,13 @@ export function LibraryView({
           />
         </label>
       </div>
-      {shown.length === 0 ? (
+      {shown.length === 0 && loading ? null : shown.length === 0 ? (
         <div className="mt-8 rounded-3xl border border-dashed border-line px-5 py-10 text-center">
           <p className="font-serif text-2xl text-ink">No meetings yet</p>
           <p className="mx-auto mt-2 max-w-sm text-sm text-soft">
-            Record up to 60 minutes or upload audio. Notes, the transcript, and the tech briefing stay in this browser.
+            {ios
+              ? 'Record up to 60 minutes or import audio. Notes, the transcript, and the tech briefing stay on this iPhone.'
+              : 'Record up to 60 minutes or upload audio. Notes, the transcript, and the tech briefing stay in this browser.'}
           </p>
           <Button className="mt-4" variant="clay" onClick={onRecord}>
             Start a meeting

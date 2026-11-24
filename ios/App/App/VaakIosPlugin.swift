@@ -171,14 +171,26 @@ public class VaakIosPlugin: CAPPlugin, CAPBridgedPlugin {
         let text = call.getString("text") ?? ""
         let format = call.getString("format") ?? "txt"
         let filename = call.getString("filename") ?? "Vaak notes.\(format)"
+        let title = call.getString("title")
+        let base64 = call.getString("base64")
         DispatchQueue.main.async {
             do {
-                let url = try VaakExport.write(text: text, filename: filename, format: format)
+                let url: URL
+                if let base64 {
+                    guard let data = Data(base64Encoded: base64) else {
+                        call.reject("Vaak could not prepare that file.")
+                        return
+                    }
+                    url = try VaakExport.write(data: data, filename: filename, format: format)
+                } else {
+                    url = try VaakExport.write(text: text, filename: filename, format: format)
+                }
                 guard let presenter = self.bridge?.viewController else {
                     call.reject("Vaak could not open the share sheet.")
                     return
                 }
-                let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+                let item = VaakShareItem(url: url, title: title, format: format)
+                let controller = UIActivityViewController(activityItems: [item], applicationActivities: nil)
                 if let popover = controller.popoverPresentationController {
                     popover.sourceView = presenter.view
                     let bounds = presenter.view.bounds
@@ -188,10 +200,9 @@ public class VaakIosPlugin: CAPPlugin, CAPBridgedPlugin {
                 controller.completionWithItemsHandler = { _, completed, _, error in
                     if let error {
                         call.reject(error.localizedDescription)
-                    } else if completed {
-                        call.resolve(["shared": true])
                     } else {
-                        call.reject("Share was cancelled.")
+                        // Closing the sheet is not an error; the web side stays quiet.
+                        call.resolve(["shared": completed])
                     }
                 }
                 presenter.present(controller, animated: true)

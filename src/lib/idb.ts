@@ -72,7 +72,7 @@ export async function getAudio(id: string): Promise<Blob[]> {
   return Array.isArray(stored) ? stored : [stored]
 }
 
-export async function seedLibrary(): Promise<void> {
+export async function seedLibrary(onMeetings?: () => void): Promise<void> {
   if (localStorage.getItem(SEEDED) === '1') return
   const existing = await listMeetings()
   if (existing.length > 0) {
@@ -80,6 +80,7 @@ export async function seedLibrary(): Promise<void> {
     return
   }
   for (const meeting of fixtureMeetings()) await putMeeting(meeting)
+  onMeetings?.()
   try {
     const response = await fetch(`${import.meta.env.BASE_URL}samples/hinglish.mp3`)
     if (response.ok) await putAudio('sample-rag-sync', [await response.blob()])

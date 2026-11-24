@@ -11,7 +11,7 @@ import { useTranscription } from './hooks/use-transcription.ts'
 import { buildOtterNotes } from './lib/otter.ts'
 import { decryptBackup, encryptBackup } from './lib/backup.ts'
 import { deleteMeeting, getAudio, getMeeting, listMeetings, putAudio, putMeeting, seedLibrary } from './lib/idb.ts'
-import { vaakIos } from './lib/native-ios.ts'
+import { exportIosDocument, vaakIos } from './lib/native-ios.ts'
 import { isIosApp } from './lib/platform.ts'
 import { meetingFromTranscript } from './lib/save-meeting.ts'
 import type { Meeting } from './lib/meetings.ts'
@@ -32,6 +32,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [welcome, setWelcome] = useState(() => localStorage.getItem('vaak.welcomed.v1') !== '1')
   const [meetings, setMeetings] = useState<Meeting[]>([])
+  const [libraryLoaded, setLibraryLoaded] = useState(false)
   const [openMeeting, setOpenMeeting] = useState<Meeting | null>(null)
   const [audioUrls, setAudioUrls] = useState<string[]>([])
   const meetingId = hash.startsWith('#/m/') ? decodeURIComponent(hash.slice(4)) : null
@@ -51,10 +52,12 @@ export default function App() {
 
   async function refresh() {
     setMeetings(await listMeetings())
+    setLibraryLoaded(true)
   }
 
   useEffect(() => {
-    void seedLibrary().then(refresh)
+    // Show the sample meetings as soon as they are saved, before the sample audio finishes loading.
+    void seedLibrary(() => void refresh()).then(refresh)
   }, [])
 
   useEffect(() => {
@@ -155,6 +158,14 @@ export default function App() {
       audio[meeting.id] = await Promise.all(parts.map((part) => blobToBase64(part)))
     }
     const blob = await encryptBackup(JSON.stringify({ version: 1, meetings: rows, audio }), passphrase.trim())
+    if (ios) {
+      try {
+        if (await exportIosDocument('vaak-backup.vaak', '', 'vaak', { title: 'Vaak backup', blob })) toast.success('Backup saved')
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : 'Vaak could not open the share sheet.')
+      }
+      return
+    }
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
@@ -261,6 +272,7 @@ export default function App() {
             <Button
               size="sm"
               variant="clay"
+              aria-label="Got it"
               onClick={() => {
                 localStorage.setItem('vaak.welcomed.v1', '1')
                 setWelcome(false)
@@ -316,6 +328,7 @@ export default function App() {
           onRecord={() => (window.location.hash = '#/record')}
           onExportBackup={() => void exportBackup()}
           onImportBackup={(file) => void importBackup(file)}
+          loading={!libraryLoaded}
         />
       )}
 

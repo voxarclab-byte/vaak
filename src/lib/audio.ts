@@ -1,3 +1,4 @@
+import { isIosApp } from './platform.ts'
 import { PART_SECONDS } from './parts.ts'
 import { SAMPLE_RATE } from './text.ts'
 
@@ -321,7 +322,7 @@ export async function decodeFileTo16k(file: Blob): Promise<Float32Array> {
     }
     return resampleTo16k(new Float32Array(channel), decoded.sampleRate)
   } catch {
-    throw new Error('This browser couldn’t decode that file. Try WAV or MP3.')
+    throw new Error(isIosApp() ? 'Vaak couldn’t read that file. Try WAV, MP3, or M4A.' : 'This browser couldn’t decode that file. Try WAV or MP3.')
   } finally {
     await context.close()
   }

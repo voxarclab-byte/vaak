@@ -1,3 +1,4 @@
+import { isIosApp } from './platform.ts'
 import { ensureThirdPartyConsent } from './consent.ts'
 import { detectCodeMix, languageName, normalizeLanguageCode } from './language.ts'
 import { cleanTranscript } from './text.ts'
@@ -25,7 +26,7 @@ export async function transcribeWithDeepgram(options: {
   onStatus: (label: string) => void
 }): Promise<Transcript> {
   const key = options.apiKey.trim()
-  if (!key) throw new Error('Add a Deepgram API key in Settings. It stays in this browser.')
+  if (!key) throw new Error(`Add a Deepgram API key in Settings. It stays ${isIosApp() ? 'on this iPhone' : 'in this browser'}.`)
   if (!(await ensureThirdPartyConsent())) throw new Error('Vaak did not send the audio. It stays on this device.')
   options.onStatus('Deepgram is separating speakers…')
   const params = new URLSearchParams({

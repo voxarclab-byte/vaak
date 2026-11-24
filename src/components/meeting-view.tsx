@@ -160,17 +160,25 @@ export function MeetingView({
   const body = meetingBody(meeting, view)
   const ios = isIosApp()
 
-  async function saveText(format: 'txt' | 'md' | 'pdf', filename: string, text: string, mime: string) {
+  async function saveText(format: 'txt' | 'md' | 'pdf' | 'srt', filename: string, text: string, mime: string) {
     if (ios) {
       try {
-        await exportIosDocument(filename, text, format)
-        toast.success(format === 'pdf' ? 'PDF ready to save or share' : 'Share sheet opened')
+        // Closing the share sheet without picking anything is not an error.
+        if (await exportIosDocument(filename, text, format, { title: meeting.title })) toast.success('Shared')
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : 'Share was cancelled.')
+        toast.error(error instanceof Error ? error.message : 'Vaak could not open the share sheet.')
       }
       return
     }
     downloadBlob(filename, new Blob([text], { type: mime }))
+  }
+
+  async function shareIosBlob(format: 'docx', filename: string, blob: Blob) {
+    try {
+      if (await exportIosDocument(filename, '', format, { title: meeting.title, blob })) toast.success('Shared')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Vaak could not open the share sheet.')
+    }
   }
 
   return (
@@ -554,13 +562,34 @@ export function MeetingView({
         <Button size="sm" variant="outline" aria-label="Export Markdown" onClick={() => void saveText('md', `${meeting.title}.md`, body, 'text/markdown')}>
           Markdown
         </Button>
-        <Button size="sm" variant="outline" onClick={() => downloadBlob(`${meeting.title}.docx`, meetingDocx(meeting, view))}>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            if (ios) void shareIosBlob('docx', `${meeting.title}.docx`, meetingDocx(meeting, view))
+            else downloadBlob(`${meeting.title}.docx`, meetingDocx(meeting, view))
+          }}
+        >
           DOCX
         </Button>
-        <Button size="sm" variant="outline" onClick={() => downloadBlob(`${meeting.title}.srt`, new Blob([meetingSrt(meeting, view)], { type: 'application/x-subrip' }))}>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            if (ios) void saveText('srt', `${meeting.title}.srt`, meetingSrt(meeting, view), 'application/x-subrip')
+            else downloadBlob(`${meeting.title}.srt`, new Blob([meetingSrt(meeting, view)], { type: 'application/x-subrip' }))
+          }}
+        >
           SRT
         </Button>
-        <Button size="sm" variant="outline" onClick={() => downloadBlob(`${meeting.title}-actions.md`, new Blob([actionChecklist(meeting, view)], { type: 'text/markdown' }))}>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            if (ios) void saveText('md', `${meeting.title} actions.md`, actionChecklist(meeting, view), 'text/markdown')
+            else downloadBlob(`${meeting.title}-actions.md`, new Blob([actionChecklist(meeting, view)], { type: 'text/markdown' }))
+          }}
+        >
           Checklist
         </Button>
         <a className="inline-flex h-9 items-center rounded-full border border-line bg-card px-3 text-[13px] text-ink" href={summaryMailto(meeting, view)}>

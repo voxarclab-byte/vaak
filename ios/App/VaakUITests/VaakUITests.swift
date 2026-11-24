@@ -24,13 +24,19 @@ final class VaakUITests: XCTestCase {
             return false
         }
 
-        let gotIt = app.buttons["Got it"]
-        if gotIt.waitForExistence(timeout: 8) {
+        // Wait for the web app to load before looking for the welcome banner;
+        // on a cold simulator the WebView can take 20 seconds or more.
+        let record = app.buttons["Record"]
+        XCTAssertTrue(record.waitForExistence(timeout: 40), "Home did not show the Record button")
+
+        let gotIt = element(app, "Got it")
+        if gotIt.waitForExistence(timeout: 5) {
             gotIt.tap()
+            XCTAssertTrue(gotIt.waitForNonExistence(timeout: 5), "The welcome banner did not close")
         }
 
-        let record = app.buttons["Record"]
-        XCTAssertTrue(record.waitForExistence(timeout: 25), "Home did not show the Record button")
+        let sample = element(app, "RAG launch sync")
+        XCTAssertTrue(sample.waitForExistence(timeout: 20), "Sample meeting was not on the home screen")
         saveShot("01-home")
 
         record.tap()

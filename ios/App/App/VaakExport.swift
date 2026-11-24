@@ -1,11 +1,12 @@
 import Foundation
+import LinkPresentation
 import UIKit
 
 enum VaakExport {
     static func safeFilename(_ raw: String, format: String) -> String {
         let ext: String
         switch format {
-        case "md", "txt", "pdf":
+        case "md", "txt", "pdf", "srt", "vaak", "docx":
             ext = format
         default:
             ext = "txt"
@@ -64,5 +65,69 @@ enum VaakExport {
             try Data(text.utf8).write(to: url, options: .atomic)
         }
         return url
+    }
+
+    static func write(data: Data, filename: String, format: String) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(safeFilename(filename, format: format))
+        try data.write(to: url, options: .atomic)
+        return url
+    }
+
+    static func kindName(for format: String) -> String {
+        switch format {
+        case "pdf":
+            return "PDF"
+        case "md":
+            return "Markdown notes"
+        case "srt":
+            return "Subtitles"
+        case "docx":
+            return "Word document"
+        case "vaak":
+            return "Encrypted Vaak backup"
+        default:
+            return "Text notes"
+        }
+    }
+}
+
+/// Shares an exported file with a readable title and icon in the share sheet
+/// header, and uses the meeting title as the subject in Mail.
+final class VaakShareItem: NSObject, UIActivityItemSource {
+    private let url: URL
+    private let title: String
+    private let format: String
+
+    init(url: URL, title: String?, format: String) {
+        self.url = url
+        let fallback = url.deletingPathExtension().lastPathComponent
+        let trimmed = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.title = trimmed.isEmpty ? fallback : trimmed
+        self.format = format
+        super.init()
+    }
+
+    func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any {
+        url
+    }
+
+    func activityViewController(_ activityViewController: UIActivityViewController, itemForActivityType activityType: UIActivity.ActivityType?) -> Any? {
+        url
+    }
+
+    func activityViewController(_ activityViewController: UIActivityViewController, subjectForActivityType activityType: UIActivity.ActivityType?) -> String {
+        title
+    }
+
+    func activityViewControllerLinkMetadata(_ activityViewController: UIActivityViewController) -> LPLinkMetadata? {
+        let metadata = LPLinkMetadata()
+        metadata.title = "\(title) · \(VaakExport.kindName(for: format))"
+        metadata.originalURL = url
+        metadata.url = url
+        let symbol = format == "pdf" ? "doc.richtext" : (format == "vaak" ? "lock.doc" : "doc.text")
+        if let image = UIImage(systemName: symbol) {
+            metadata.iconProvider = NSItemProvider(object: image)
+        }
+        return metadata
     }
 }

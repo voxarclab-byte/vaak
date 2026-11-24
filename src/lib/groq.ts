@@ -1,3 +1,4 @@
+import { isIosApp } from './platform.ts'
 import { ensureThirdPartyConsent } from './consent.ts'
 import { detectCodeMix, languageName, normalizeLanguageCode } from './language.ts'
 import { cleanTranscript } from './text.ts'
@@ -87,7 +88,7 @@ export async function transcribeWithGroq(options: {
 }): Promise<Transcript> {
   const key = options.apiKey.trim()
   if (!key) {
-    throw new Error('Add a Groq API key in Settings. It stays in this browser and is sent only to Groq.')
+    throw new Error(`Add a Groq API key in Settings. It stays ${isIosApp() ? 'on this iPhone' : 'in this browser'} and is sent only to Groq.`)
   }
   if (!(await ensureThirdPartyConsent())) throw new Error('Vaak did not send the audio. It stays on this device.')
   const pieces = uploadParts(options.file, options.filename, options.pcm, options.slices, options.completeParts)
