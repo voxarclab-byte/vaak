@@ -54,12 +54,33 @@ workflows:
         script: npm run build
       - name: Sync Capacitor iOS
         script: npx cap sync ios
-      - name: Boot iPhone 16 Pro Max and walk the app
+      - name: Boot an available iPhone simulator and walk the app
         script: |
           set -euo pipefail
           mkdir -p "$VAAK_SCREEN_DIR"
-          xcrun simctl boot "iPhone 16 Pro Max" || true
-          xcrun simctl bootstatus "iPhone 16 Pro Max" -b
+          DEVICE=$(python3 - <<'PY'
+          import json, re, subprocess
+          data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
+          names = []
+          for runtime, items in data.get("devices", {}).items():
+              if "iOS" not in runtime:
+                  continue
+              for d in items:
+                  if d.get("isAvailable") and d.get("name", "").startswith("iPhone"):
+                      names.append(d["name"])
+          def key(n):
+              m = re.search(r"iPhone (\d+)", n)
+              return (int(m.group(1)) if m else 0, "Pro Max" in n, "Pro" in n)
+          promax = [n for n in names if "Pro Max" in n]
+          cands = sorted(set(promax or names), key=key)
+          if not cands:
+              raise SystemExit("No available iPhone simulator on this machine")
+          print(cands[-1])
+          PY
+          )
+          echo "Using simulator: $DEVICE"
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b
           xcrun simctl privacy booted grant microphone io.voxarc.vaak || true
           xcrun simctl privacy booted grant speech-recognition io.voxarc.vaak || true
           xcrun simctl io booted recordVideo --codec h264 --force "$VAAK_SCREEN_DIR/vaak-ios-walkthrough.mp4" &
@@ -69,7 +90,7 @@ workflows:
           xcodebuild test \
             -project "$CM_BUILD_DIR/ios/App/App.xcodeproj" \
             -scheme App \
-            -destination "platform=iOS Simulator,name=iPhone 16 Pro Max" \
+            -destination "platform=iOS Simulator,name=$DEVICE" \
             -only-testing:VaakUITests \
             -resultBundlePath "$VAAK_SCREEN_DIR/TestResults.xcresult"
           STATUS=$?
