@@ -1,3 +1,4 @@
+import AVFoundation
 import Capacitor
 import Foundation
 import Speech
