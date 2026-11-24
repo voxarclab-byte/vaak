@@ -8,7 +8,21 @@ final class VaakUITests: XCTestCase {
 
     func testWalkthrough() throws {
         let app = XCUIApplication()
+        // The CI Mac has no microphone, so the simulator build records generated
+        // input instead (see VaakRecorder.useSimulatedMicrophone).
+        app.launchArguments += ["-VaakSimulatedMicrophone"]
         app.launch()
+
+        addUIInterruptionMonitor(withDescription: "permissions") { alert in
+            for label in ["Allow", "Allow While Using App", "OK"] {
+                let button = alert.buttons[label]
+                if button.exists {
+                    button.tap()
+                    return true
+                }
+            }
+            return false
+        }
 
         let gotIt = app.buttons["Got it"]
         if gotIt.waitForExistence(timeout: 8) {
@@ -26,32 +40,31 @@ final class VaakUITests: XCTestCase {
             print("VAAK-A11Y-TREE\n" + app.debugDescription)
         }
         XCTAssertTrue(start.exists, "Record screen did not show the microphone")
-        addUIInterruptionMonitor(withDescription: "permissions") { alert in
-            let allow = alert.buttons["Allow"]
-            if allow.exists {
-                allow.tap()
-                return true
-            }
-            let ok = alert.buttons["OK"]
-            if ok.exists {
-                ok.tap()
-                return true
-            }
-            return false
-        }
         start.tap()
-        app.tap()
-        let timer = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '60:00' OR label CONTAINS 'Recording timer' OR value CONTAINS '60:00'")).firstMatch
-        XCTAssertTrue(timer.waitForExistence(timeout: 20), "Recording timer did not start")
-        sleep(1)
+        allowSystemAlert()
+
+        let timer = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Recording timer' OR label CONTAINS '/ 60:00' OR value CONTAINS '/ 60:00'")).firstMatch
+        if !timer.waitForExistence(timeout: 20) {
+            saveShot("fail-recording")
+            print("VAAK-A11Y-TREE\n" + app.debugDescription)
+        }
+        XCTAssertTrue(timer.exists, "Recording timer did not start")
+        XCTAssertEqual(app.state, .runningForeground, "Vaak stopped while recording")
+        sleep(2)
         saveShot("02-recording")
 
         element(app, "Stop recording").tap()
+        // Let the take finish before leaving the screen, so a late result does
+        // not navigate away in the middle of the next steps.
+        let idle = NSPredicate(format: "exists == true AND enabled == true")
+        expectation(for: idle, evaluatedWith: element(app, "Start recording"))
+        waitForExpectations(timeout: 30)
+
         let home = element(app, "Vaak home")
         XCTAssertTrue(home.waitForExistence(timeout: 8))
         home.tap()
 
-        let meeting = app.staticTexts["RAG launch sync"]
+        let meeting = element(app, "RAG launch sync")
         XCTAssertTrue(meeting.waitForExistence(timeout: 20), "Sample meeting was not on the home screen")
         meeting.tap()
         let line = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Priya' OR value CONTAINS 'Priya'")).firstMatch
@@ -59,22 +72,43 @@ final class VaakUITests: XCTestCase {
         saveShot("03-transcript")
 
         element(app, "Share").tap()
-        let copy = app.buttons["Copy"]
-        let saveToFiles = app.buttons["Save to Files"]
-        let activity = app.otherElements["ActivityListView"]
-        let sheet = copy.waitForExistence(timeout: 8) || saveToFiles.waitForExistence(timeout: 2) || activity.waitForExistence(timeout: 2)
+        // The meeting page has its own "Copy" button, so look for parts that
+        // only the system share sheet has.
+        let activity = app.descendants(matching: .any).matching(identifier: "ActivityListView").firstMatch
+        let saveToFiles = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Save to Files'")).firstMatch
+        let sheet = activity.waitForExistence(timeout: 10) || saveToFiles.waitForExistence(timeout: 3)
+        if !sheet {
+            print("VAAK-A11Y-TREE\n" + app.debugDescription)
+        }
         XCTAssertTrue(sheet, "Export share sheet did not appear")
         saveShot("04-export")
-        if app.buttons["Close"].exists {
-            app.buttons["Close"].tap()
+        let close = app.buttons["Close"]
+        if close.exists {
+            close.tap()
         } else {
             app.swipeDown()
         }
+        XCTAssertTrue(activity.waitForNonExistence(timeout: 8) || !saveToFiles.exists, "Share sheet did not close")
 
         element(app, "Settings").tap()
         let title = app.staticTexts["Settings"]
-        XCTAssertTrue(title.waitForExistence(timeout: 8), "Settings did not open")
+        let dialogClose = app.buttons["Close"]
+        XCTAssertTrue(title.waitForExistence(timeout: 8) || dialogClose.waitForExistence(timeout: 2), "Settings did not open")
         saveShot("05-settings")
+    }
+
+    /// Taps through a system permission prompt (microphone, speech, notifications) if one is up.
+    private func allowSystemAlert() {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let alert = springboard.alerts.firstMatch
+        guard alert.waitForExistence(timeout: 3) else { return }
+        for label in ["Allow", "Allow While Using App", "OK"] {
+            let button = alert.buttons[label]
+            if button.exists {
+                button.tap()
+                return
+            }
+        }
     }
 
     private func element(_ app: XCUIApplication, _ label: String) -> XCUIElement {

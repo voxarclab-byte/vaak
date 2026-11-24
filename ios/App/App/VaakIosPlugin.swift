@@ -44,33 +44,35 @@ public class VaakIosPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func startRecording(_ call: CAPPluginCall) {
-        AVAudioSession.sharedInstance().requestRecordPermission { granted in
-            DispatchQueue.main.async {
-                guard granted else {
-                    call.reject("Microphone permission was denied. Allow the microphone for Vaak, then tap Record again.")
-                    return
+        VaakRecorder.requestMicrophone { granted in
+            guard granted else {
+                DispatchQueue.main.async {
+                    call.reject("Microphone permission was denied. Allow the microphone for Vaak in Settings, then tap Record again.")
                 }
-                do {
-                    try VaakRecorder.shared.start { [weak self] level in
-                        self?.notifyListeners("level", data: ["value": Double(level)])
-                    }
-                    call.resolve(["started": true])
-                } catch {
+                return
+            }
+            // The recorder does its audio work on its own queue and calls back on main.
+            VaakRecorder.shared.start(onLevel: { [weak self] level in
+                self?.notifyListeners("level", data: ["value": Double(level)])
+            }) { error in
+                if let error {
                     call.reject(error.localizedDescription)
+                } else {
+                    call.resolve(["started": true])
                 }
             }
         }
     }
 
     @objc func stopRecording(_ call: CAPPluginCall) {
-        DispatchQueue.main.async {
-            do {
-                let recording = try VaakRecorder.shared.stop()
+        VaakRecorder.shared.stop { result in
+            switch result {
+            case .success(let recording):
                 call.resolve([
                     "path": recording.url.path,
                     "durationSec": recording.duration,
                 ])
-            } catch {
+            case .failure(let error):
                 call.reject(error.localizedDescription)
             }
         }
