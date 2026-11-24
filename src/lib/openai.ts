@@ -1,3 +1,4 @@
+import { ensureThirdPartyConsent } from './consent.ts'
 import { detectCodeMix, languageName, normalizeLanguageCode } from './language.ts'
 import { cleanTranscript } from './text.ts'
 import type { LanguageChoice, Segment, Transcript } from './types.ts'
@@ -83,6 +84,7 @@ export async function transcribeWithOpenAI(options: {
   if (!key) {
     throw new Error('Add an OpenAI API key in Settings. It stays in this browser and is sent only to OpenAI.')
   }
+  if (!(await ensureThirdPartyConsent())) throw new Error('Vaak did not send the audio. It stays on this device.')
   const pieces = uploadParts(options.file, options.filename, options.pcm ?? null, options.slices, options.completeParts)
   if (pieces.length === 0) throw new Error('That audio file was empty.')
   const fields: Record<string, string> = {}

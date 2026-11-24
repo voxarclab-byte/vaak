@@ -6,6 +6,8 @@ import { analyzeTranscript, hasAnalysisKey } from '../lib/analysis.ts'
 import { askMeetings } from '../lib/chat.ts'
 import { buildOtterNotes } from '../lib/otter.ts'
 import { actionChecklist, downloadBlob, meetingBody, meetingDocx, meetingSrt, shareText, summaryMailto } from '../lib/meeting-export.ts'
+import { exportIosDocument } from '../lib/native-ios.ts'
+import { isIosApp } from '../lib/platform.ts'
 import {
   displayNotes,
   displaySegments,
@@ -156,6 +158,20 @@ export function MeetingView({
   }
 
   const body = meetingBody(meeting, view)
+  const ios = isIosApp()
+
+  async function saveText(format: 'txt' | 'md' | 'pdf', filename: string, text: string, mime: string) {
+    if (ios) {
+      try {
+        await exportIosDocument(filename, text, format)
+        toast.success(format === 'pdf' ? 'PDF ready to save or share' : 'Share sheet opened')
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : 'Share was cancelled.')
+      }
+      return
+    }
+    downloadBlob(filename, new Blob([text], { type: mime }))
+  }
 
   return (
     <article className="print-root mx-auto w-full max-w-3xl px-4 py-4">
@@ -532,10 +548,10 @@ export function MeetingView({
       ) : null}
 
       <div className="no-print mt-6 flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" onClick={() => downloadBlob(`${meeting.title}.txt`, new Blob([body], { type: 'text/plain' }))}>
+        <Button size="sm" variant="outline" aria-label="Export TXT" onClick={() => void saveText('txt', `${meeting.title}.txt`, body, 'text/plain')}>
           TXT
         </Button>
-        <Button size="sm" variant="outline" onClick={() => downloadBlob(`${meeting.title}.md`, new Blob([body], { type: 'text/markdown' }))}>
+        <Button size="sm" variant="outline" aria-label="Export Markdown" onClick={() => void saveText('md', `${meeting.title}.md`, body, 'text/markdown')}>
           Markdown
         </Button>
         <Button size="sm" variant="outline" onClick={() => downloadBlob(`${meeting.title}.docx`, meetingDocx(meeting, view))}>
@@ -550,7 +566,15 @@ export function MeetingView({
         <a className="inline-flex h-9 items-center rounded-full border border-line bg-card px-3 text-[13px] text-ink" href={summaryMailto(meeting, view)}>
           Email
         </a>
-        <Button size="sm" variant="outline" onClick={() => window.print()}>
+        <Button
+          size="sm"
+          variant="outline"
+          aria-label="Export PDF"
+          onClick={() => {
+            if (ios) void saveText('pdf', `${meeting.title}.pdf`, body, 'application/pdf')
+            else window.print()
+          }}
+        >
           PDF
         </Button>
         <Button
@@ -565,7 +589,12 @@ export function MeetingView({
         <Button
           size="sm"
           variant="clay"
+          aria-label="Share"
           onClick={() => {
+            if (ios) {
+              void saveText('md', `${meeting.title}.md`, body, 'text/markdown')
+              return
+            }
             void shareText(meeting.title, body)
               .then((mode) => toast.success(mode === 'shared' ? 'Shared' : 'Copied'))
               .catch(() => toast.error('Share was cancelled.'))

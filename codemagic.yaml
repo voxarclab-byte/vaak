@@ -1,0 +1,82 @@
+workflows:
+  ios-appstore:
+    name: iOS App Store
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    # Start this from the Codemagic UI. It does not run on push.
+    triggering:
+      events: []
+    integrations:
+      app_store_connect: Voxarc ASC API Key
+    environment:
+      xcode: latest
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: io.voxarc.vaak
+        # Also upload an App Store profile for the Live Activity extension io.voxarc.vaak.liveactivity.
+    scripts:
+      - name: Install npm dependencies
+        script: npm ci
+      - name: Build the bundled web app
+        script: npm run build
+      - name: Sync Capacitor iOS
+        script: npx cap sync ios
+      - name: Apply signing profiles
+        script: xcode-project use-profiles
+      - name: Build the App Store IPA
+        script: |
+          xcode-project build-ipa \
+            --project "$CM_BUILD_DIR/ios/App/App.xcodeproj" \
+            --scheme App
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: false
+        submit_to_app_store: false
+
+  ios-sim-screens:
+    name: iOS simulator screenshots
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    triggering:
+      events: []
+    environment:
+      xcode: latest
+      vars:
+        VAAK_SCREEN_DIR: $CM_BUILD_DIR/build/ios-screens
+    scripts:
+      - name: Install npm dependencies
+        script: npm ci
+      - name: Build the bundled web app
+        script: npm run build
+      - name: Sync Capacitor iOS
+        script: npx cap sync ios
+      - name: Boot iPhone 16 Pro Max and walk the app
+        script: |
+          set -euo pipefail
+          mkdir -p "$VAAK_SCREEN_DIR"
+          xcrun simctl boot "iPhone 16 Pro Max" || true
+          xcrun simctl bootstatus "iPhone 16 Pro Max" -b
+          xcrun simctl privacy booted grant microphone io.voxarc.vaak || true
+          xcrun simctl privacy booted grant speech-recognition io.voxarc.vaak || true
+          xcrun simctl io booted recordVideo --codec h264 --force "$VAAK_SCREEN_DIR/vaak-ios-walkthrough.mp4" &
+          echo $! > /tmp/vaak-record.pid
+          set +e
+          export VAAK_SCREEN_DIR
+          xcodebuild test \
+            -project "$CM_BUILD_DIR/ios/App/App.xcodeproj" \
+            -scheme App \
+            -destination "platform=iOS Simulator,name=iPhone 16 Pro Max" \
+            -only-testing:VaakUITests \
+            -resultBundlePath "$VAAK_SCREEN_DIR/TestResults.xcresult"
+          STATUS=$?
+          kill -INT "$(cat /tmp/vaak-record.pid)" || true
+          wait "$(cat /tmp/vaak-record.pid)" || true
+          exit $STATUS
+    artifacts:
+      - build/ios-screens/*.png
+      - build/ios-screens/*.mp4
+      - build/ios-screens/*.xcresult

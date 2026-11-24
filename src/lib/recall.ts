@@ -1,5 +1,6 @@
 import type { RecallRegion } from './types.ts'
 import { cloudConfig } from './cloud.ts'
+import { ensureThirdPartyConsent } from './consent.ts'
 
 export type RecallBot = { id: string; status: string; text: string }
 
@@ -12,6 +13,7 @@ export async function sendRecallBot(options: {
   const key = options.apiKey.trim()
   if (!key) throw new Error('Add a Recall.ai API key in Settings. It stays in this browser.')
   if (!/^https?:\/\//.test(options.meetingUrl.trim())) throw new Error('Paste a full Zoom, Meet, or Teams link.')
+  if (!(await ensureThirdPartyConsent())) throw new Error('The meeting link was not sent.')
   if (cloudConfig.url) return viaFunction('recall-bot', options)
   return direct(options, key)
 }

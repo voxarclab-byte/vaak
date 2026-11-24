@@ -8,11 +8,13 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "tsx scripts/export.test.ts && tsx scripts/analysis.test.ts && tsx scripts/long-audio.test.ts && tsx scripts/meetings.test.ts && tsx scripts/release.test.ts && tsx scripts/v12.test.ts",
+    "test": "tsx scripts/export.test.ts && tsx scripts/analysis.test.ts && tsx scripts/long-audio.test.ts && tsx scripts/meetings.test.ts && tsx scripts/release.test.ts && tsx scripts/v12.test.ts && tsx scripts/ios.test.ts",
     "bench": "tsx scripts/bench.ts",
     "check:samples": "tsx scripts/check-samples.ts"
   },
   "dependencies": {
+    "@capacitor/core": "^8.6.2",
+    "@capacitor/ios": "^8.6.2",
     "@fontsource-variable/fraunces": "^5.3.0",
     "@fontsource-variable/outfit": "^5.3.0",
     "@fontsource/noto-sans-devanagari": "^5.3.0",
@@ -32,6 +34,7 @@
     "tailwind-merge": "^3.7.0"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.6.2",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^24.19.2",
     "@types/react": "^19.3.0",

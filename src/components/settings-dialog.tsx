@@ -3,6 +3,7 @@ import { BROWSER_MODELS } from '../lib/models.ts'
 import { GEMINI_ANALYSIS_MODEL, GROQ_ANALYSIS_MODEL, OPENAI_ANALYSIS_MODEL } from '../lib/analysis.ts'
 import { GEMINI_AUDIO_MODEL } from '../lib/gemini.ts'
 import { cloudEnabled, googleSignInUrl, hostedEnabled, sendMagicLink } from '../lib/cloud.ts'
+import { isIosApp } from '../lib/platform.ts'
 import type { AnalysisProvider, BrowserModelId, Settings } from '../lib/types.ts'
 import { Button } from './ui/button.tsx'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog.tsx'
@@ -21,6 +22,7 @@ export function SettingsDialog({
   onChange: (settings: Settings) => void
 }) {
   const [show, setShow] = useState<'groq' | 'openai' | 'gemini' | 'assembly' | 'deepgram' | 'recall' | null>(null)
+  const ios = isIosApp()
 
   function setGroqKey(value: string) {
     const groqApiKey = value.trim()
@@ -38,7 +40,9 @@ export function SettingsDialog({
       <DialogContent>
         <DialogTitle className="font-serif text-2xl tracking-tight">Settings</DialogTitle>
         <DialogDescription className="mt-1 text-sm text-soft">
-          No key: Whisper runs in this browser. A Groq key is the recommended upgrade for Hindi, Tamil, and the expert briefing.
+          {ios
+            ? 'No key: speech recognition runs on this iPhone. A key is optional. Audio is sent only after you agree, and there is no account and no purchase.'
+            : 'No key: Whisper runs in this browser. A Groq key is the recommended upgrade for Hindi, Tamil, and the expert briefing.'}
         </DialogDescription>
 
         <p className="mt-5 text-xs font-medium tracking-wide text-soft uppercase">Transcription</p>
@@ -51,8 +55,8 @@ export function SettingsDialog({
           />
           <EngineCard
             selected={settings.engine === 'browser'}
-            title="In this browser"
-            body="Whisper Small on this device. Nothing is uploaded. Weaker on Tamil."
+            title={ios ? 'On this iPhone' : 'In this browser'}
+            body={ios ? 'Apple speech recognition on this iPhone for English, Hindi, and Tamil. Nothing is uploaded.' : 'Whisper Small on this device. Nothing is uploaded. Weaker on Tamil.'}
             onClick={() => onChange({ ...settings, engine: 'browser' })}
           />
           <EngineCard
@@ -234,6 +238,7 @@ export function SettingsDialog({
             }}
             hint="Used only if you choose Deepgram. Stored in this browser."
           />
+          {ios ? null : (
           <KeyField
             id="recall-key"
             label="Recall.ai API key"
@@ -244,6 +249,8 @@ export function SettingsDialog({
             onChange={(value) => onChange({ ...settings, recallApiKey: value.trim() })}
             hint="Sends a bot to a Zoom, Meet, or Teams link. The meeting URL and audio go to Recall.ai, not to Voxarc."
           />
+          )}
+          {ios ? null : (
           <label className="block text-xs text-soft">
             Recall region
             <select
@@ -256,6 +263,8 @@ export function SettingsDialog({
               <option value="ap-northeast-1">Asia Pacific</option>
             </select>
           </label>
+          )}
+          {ios ? null : (
           <label className="flex items-start gap-2 text-xs text-soft">
             <input
               type="checkbox"
@@ -265,7 +274,10 @@ export function SettingsDialog({
             />
             <span>If Ram has turned on hosted mode, use the free Vaak quota instead of my own key. Off unless this site was built with that mode. {hostedEnabled() ? 'This build has hosted mode.' : 'This build does not.'}</span>
           </label>
-          {cloudEnabled() ? (
+          )}
+          {ios ? (
+            <p className="text-xs text-soft">Vaak does not ask you to sign in, and there is nothing to buy.</p>
+          ) : cloudEnabled() ? (
             <CloudSignIn />
           ) : (
             <p className="text-xs text-soft">Accounts, sync, and team sharing are off. Vaak works without them. SETUP.md explains how to turn them on.</p>

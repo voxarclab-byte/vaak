@@ -4,6 +4,7 @@ import { ControlPanel } from './control-panel.tsx'
 import { Button } from './ui/button.tsx'
 import { formatStamp } from '../lib/text.ts'
 import { cloudEnabled, hostedEnabled } from '../lib/cloud.ts'
+import { isIosApp } from '../lib/platform.ts'
 import { sendRecallBot, recallTranscript } from '../lib/recall.ts'
 import type { Settings } from '../lib/types.ts'
 import type { AudioMeta, Phase } from '../hooks/use-transcription.ts'
@@ -51,7 +52,8 @@ export function RecordScreen({
   const recording = phase.type === 'recording'
   const [meetingUrl, setMeetingUrl] = useState('')
   const [botNote, setBotNote] = useState('')
-  const native = typeof window !== 'undefined' && 'VaakNative' in window
+  const ios = isIosApp()
+  const native = !ios && typeof window !== 'undefined' && 'VaakNative' in window
   return (
     <div className="mx-auto grid w-full max-w-6xl gap-5 px-4 py-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
       <div>
@@ -74,21 +76,29 @@ export function RecordScreen({
             <Bookmark className="h-4 w-4" />
             Bookmark this moment
           </Button>
-        ) : (
+        ) : ios ? null : (
           <Button className="mt-3 w-full" variant="outline" onClick={onRecordCall}>
             {native ? 'Record call audio' : 'Record a call tab'}
           </Button>
         )}
-        <p className="mt-2 text-xs leading-relaxed text-soft">
-          On a computer, record a Zoom, Meet, or Teams tab plus your microphone. Share the tab and turn its audio on. This stays in the browser.
-        </p>
+        {ios ? (
+          <p className="mt-2 text-xs leading-relaxed text-soft">
+            The microphone keeps recording if you leave Vaak, and the Live Activity shows the timer. It stops when you tap stop.
+          </p>
+        ) : (
+          <p className="mt-2 text-xs leading-relaxed text-soft">
+            On a computer, record a Zoom, Meet, or Teams tab plus your microphone. Share the tab and turn its audio on. This stays in the browser.
+          </p>
+        )}
       </div>
       <section className="rounded-3xl border border-line bg-card p-4">
         <h2 className="text-xs font-medium tracking-[0.16em] text-soft uppercase">Live transcript</h2>
         <p className="mt-2 text-sm text-soft">
-          {cloudLive
-            ? 'With a cloud key, a short slice is transcribed about every 6 seconds while you record. A full pass still runs after you stop. Keep this tab in front.'
-            : 'Live text needs a Groq, OpenAI, or Gemini key. The full transcript still runs after you stop, including in-browser Whisper.'}
+          {ios
+            ? 'Speech recognition runs on this iPhone. The transcript is written when you stop. A cloud key is optional, and audio leaves the phone only after you agree.'
+            : cloudLive
+              ? 'With a cloud key, a short slice is transcribed about every 6 seconds while you record. A full pass still runs after you stop. Keep this tab in front.'
+              : 'Live text needs a Groq, OpenAI, or Gemini key. The full transcript still runs after you stop, including in-browser Whisper.'}
         </p>
         <ul className="mt-4 space-y-3">
           {liveLines.map((line) => (
@@ -103,8 +113,10 @@ export function RecordScreen({
             </li>
           ))}
           {native && recording ? <li className="text-sm text-soft">Recording on this phone. The transcript is created when you stop.</li> : null}
-          {liveLines.length === 0 && recording && !native ? <li className="text-sm text-soft">Listening…</li> : null}
+          {ios && recording ? <li className="text-sm text-soft">Recording on this iPhone. The timer stays in the Dynamic Island if you leave Vaak.</li> : null}
+          {liveLines.length === 0 && recording && !native && !ios ? <li className="text-sm text-soft">Listening…</li> : null}
         </ul>
+        {ios ? null : (
         <div className="mt-6 rounded-2xl border border-line p-3">
           <h2 className="text-xs font-medium tracking-[0.16em] text-soft uppercase">Send a bot</h2>
           <p className="mt-2 text-sm text-soft">
@@ -144,6 +156,7 @@ export function RecordScreen({
             <p className="mt-2 text-xs text-soft">Hosted mode is on. Transcription can use the free Vaak quota instead of your key.</p>
           ) : null}
         </div>
+        )}
         {phase.type === 'working' ? (
           <p className="mt-4 text-sm text-ink">
             {phase.label}

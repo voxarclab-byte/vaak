@@ -1,4 +1,5 @@
 import { analysisKey } from './analysis.ts'
+import { ensureThirdPartyConsent } from './consent.ts'
 import { GEMINI_ANALYSIS_MODEL, GROQ_ANALYSIS_MODEL, OPENAI_ANALYSIS_MODEL } from './analysis.ts'
 import type { Citation } from './chat.ts'
 import { retryDelayMs } from './parts.ts'
@@ -9,6 +10,7 @@ import type { TranslatedPack, ViewLanguage } from './meetings.ts'
 async function complete(settings: Settings, system: string, user: string, signal?: AbortSignal): Promise<string> {
   const key = analysisKey(settings)
   if (!key) throw new Error('Add an API key in Settings.')
+  if (!(await ensureThirdPartyConsent())) throw new Error('This stays on the device until you agree to send it.')
   let waits = 0
   const provider = settings.analysisProvider
   for (;;) {

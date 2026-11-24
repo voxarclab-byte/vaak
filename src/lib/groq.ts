@@ -1,3 +1,4 @@
+import { ensureThirdPartyConsent } from './consent.ts'
 import { detectCodeMix, languageName, normalizeLanguageCode } from './language.ts'
 import { cleanTranscript } from './text.ts'
 import type { GroqWhisperModel, LanguageChoice, Segment, Transcript } from './types.ts'
@@ -88,6 +89,7 @@ export async function transcribeWithGroq(options: {
   if (!key) {
     throw new Error('Add a Groq API key in Settings. It stays in this browser and is sent only to Groq.')
   }
+  if (!(await ensureThirdPartyConsent())) throw new Error('Vaak did not send the audio. It stays on this device.')
   const pieces = uploadParts(options.file, options.filename, options.pcm, options.slices, options.completeParts)
   return transcribePieces(pieces, { ...options, apiKey: key })
 }

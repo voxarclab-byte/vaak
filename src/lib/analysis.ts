@@ -8,6 +8,7 @@ import {
   startOfLocalDay,
 } from './dates.ts'
 import { retryDelayMs } from './parts.ts'
+import { ensureThirdPartyConsent } from './consent.ts'
 import { vocabularyHint } from './vocab.ts'
 import type { Settings } from './types.ts'
 
@@ -177,6 +178,9 @@ export async function analyzeTranscript(options: {
   const key = analysisKey(options.settings)
   if (!key) {
     throw new Error('Add an analysis API key in Settings. It stays in this browser.')
+  }
+  if (!(await ensureThirdPartyConsent())) {
+    throw new Error('The briefing stays on this device until you agree to send the transcript.')
   }
   const chunks = transcriptChunks(options.englishText)
   let prompt = buildAnalysisPrompt(options.englishText, options.meetingDate)

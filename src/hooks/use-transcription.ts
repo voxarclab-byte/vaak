@@ -6,6 +6,10 @@ import {
   micErrorMessage,
 } from '../lib/audio.ts'
 import { analyzeTranscript, hasAnalysisKey } from '../lib/analysis.ts'
+import { ensureThirdPartyConsent } from '../lib/consent.ts'
+import { blobToBase64, iosFileUrl, notifyTranscriptReady, vaakIos } from '../lib/native-ios.ts'
+import { isIosApp } from '../lib/platform.ts'
+import { transcriptFromSpeech } from '../lib/speech-transcript.ts'
 import type { AnalysisPhase } from '../components/analysis-panel.tsx'
 import { friendlyModelError } from '../lib/errors.ts'
 import { transcribeWithAssembly } from '../lib/assembly.ts'
@@ -27,7 +31,7 @@ import {
   MIN_AUDIO_SECONDS,
   SAMPLE_RATE,
 } from '../lib/text.ts'
-import type { LanguageChoice, Settings, Transcript, WorkerResponse } from '../lib/types.ts'
+import type { EngineId, LanguageChoice, Settings, Transcript, WorkerResponse } from '../lib/types.ts'
 
 export type Phase =
   | { type: 'idle' }
@@ -60,6 +64,7 @@ type Capture = {
 }
 
 function engineLabel(settings: Settings): string {
+  if (isIosApp() && settings.engine === 'browser') return 'On iPhone · Speech'
   if (settings.engine === 'groq') {
     return settings.groqWhisper === 'whisper-large-v3-turbo' ? 'Groq · Whisper Turbo' : 'Groq · Whisper Large v3'
   }
@@ -99,6 +104,8 @@ export function useTranscription() {
   const stopRef = useRef<() => Promise<void>>(async () => {})
   const liveAbortRef = useRef<AbortController | null>(null)
   const nativeRef = useRef(false)
+  const iosPathRef = useRef<string | null>(null)
+  const levelListenerRef = useRef<{ remove: () => Promise<void> } | null>(null)
   const liveBusyRef = useRef(false)
   const liveSliceRef = useRef<() => Promise<void>>(async () => undefined)
   const bookmarksRef = useRef<Array<{ id: string; timeSec: number; label: string }>>([])
@@ -177,6 +184,10 @@ export function useTranscription() {
       setAnalysis({ status: 'needs-key' })
       return
     }
+    if (!(await ensureThirdPartyConsent())) {
+      setAnalysis({ status: 'error', message: 'The briefing stays on this device until you agree to send the transcript.' })
+      return
+    }
     analysisAbortRef.current?.abort()
     const controller = new AbortController()
     analysisAbortRef.current = controller
@@ -243,30 +254,21 @@ export function useTranscription() {
     const file = capture.parts[0] ?? new Blob()
 
     try {
-      const transcript =
-        current.engine === 'openai'
-          ? await runOpenAI(file, capture, durationSec, choice, id)
-          : current.engine === 'groq'
-            ? await runGroq(file, capture, durationSec, choice, id)
-            : current.engine === 'gemini'
-              ? await runGemini(file, capture, durationSec, choice, id)
-              : current.engine === 'assemblyai'
-                ? await runAssembly(file, durationSec, choice, id)
-                : current.engine === 'deepgram'
-                  ? await runDeepgram(file, durationSec, choice, id)
-                  : await runBrowser(capture, durationSec, current, choice, id)
+      const chosen = await chooseTranscript(file, capture, durationSec, choice, id, current)
       if (id !== requestRef.current) return
+      const transcript = chosen.transcript
       const ready = {
         transcript,
         fileName: capture.fileName,
-        engineLabel: engineLabel(current),
+        engineLabel: chosen.label,
         elapsedMs: performance.now() - started,
       }
       setResult(ready)
+      void notifyTranscriptReady(capture.fileName)
       const diarized = await resolveSpeakers({
         segments: transcript.englishSegments,
         engine: current.engine,
-        settings: current,
+        settings: await settingsForSpeakers(current),
         parts: capture.parts,
       })
       onCompleteRef.current?.({
@@ -459,9 +461,119 @@ export function useTranscription() {
     })
   }
 
+  async function chooseTranscript(
+    file: Blob,
+    capture: Capture,
+    durationSec: number,
+    choice: LanguageChoice,
+    id: number,
+    current: Settings,
+  ): Promise<{ transcript: Transcript; label: string }> {
+    if (current.engine !== 'browser' && !cloudSelected(current)) {
+      return { transcript: await dispatchEngine(current.engine, file, capture, durationSec, choice, id), label: engineLabel(current) }
+    }
+    if (!isIosApp()) {
+      if (current.engine === 'browser') {
+        return { transcript: await runBrowser(capture, durationSec, current, choice, id), label: browserEngineLabel(current) }
+      }
+      const allowed = await ensureThirdPartyConsent()
+      if (!allowed) {
+        return { transcript: await runBrowser(capture, durationSec, current, choice, id), label: browserEngineLabel(current) }
+      }
+      return { transcript: await dispatchEngine(current.engine, file, capture, durationSec, choice, id), label: engineLabel(current) }
+    }
+    if (cloudSelected(current)) {
+      const allowed = await ensureThirdPartyConsent()
+      if (allowed) {
+        try {
+          return { transcript: await dispatchEngine(current.engine, file, capture, durationSec, choice, id), label: engineLabel(current) }
+        } catch (error) {
+          const native = await transcribeOnDevice(capture, choice, durationSec)
+          if (native) return { transcript: native, label: 'On iPhone · Speech' }
+          throw error
+        }
+      }
+    }
+    const native = await transcribeOnDevice(capture, choice, durationSec)
+    if (native) return { transcript: native, label: 'On iPhone · Speech' }
+    const fallback = fallbackEngine(current)
+    if (fallback && current.engine === 'browser') {
+      const allowed = await ensureThirdPartyConsent()
+      if (allowed) {
+        const next = { ...current, engine: fallback }
+        return { transcript: await dispatchEngine(fallback, file, capture, durationSec, choice, id), label: engineLabel(next) }
+      }
+    }
+    return { transcript: await runBrowser(capture, durationSec, current, choice, id), label: browserEngineLabel(current) }
+  }
+
+  function dispatchEngine(
+    engine: EngineId,
+    file: Blob,
+    capture: Capture,
+    durationSec: number,
+    choice: LanguageChoice,
+    id: number,
+  ): Promise<Transcript> {
+    if (engine === 'openai') return runOpenAI(file, capture, durationSec, choice, id)
+    if (engine === 'groq') return runGroq(file, capture, durationSec, choice, id)
+    if (engine === 'gemini') return runGemini(file, capture, durationSec, choice, id)
+    if (engine === 'assemblyai') return runAssembly(file, durationSec, choice, id)
+    if (engine === 'deepgram') return runDeepgram(file, durationSec, choice, id)
+    return runBrowser(capture, durationSec, settingsRef.current, choice, id)
+  }
+
+  async function transcribeOnDevice(capture: Capture, choice: LanguageChoice, durationSec: number): Promise<Transcript | null> {
+    const native = vaakIos()
+    if (!native) return null
+    try {
+      let path = iosPathRef.current
+      if (!path) {
+        const blob = capture.parts[0]
+        if (!blob || blob.size > 8_000_000) return null
+        const staged = await native.stageAudio({ base64: await blobToBase64(blob), filename: capture.fileName || 'audio.wav' })
+        path = staged.path
+      }
+      iosPathRef.current = null
+      const result = await native.transcribe({ path, language: choice })
+      if (!result.ok || !result.text.trim()) return null
+      return transcriptFromSpeech({
+        text: result.text,
+        language: result.language || choice,
+        durationSec,
+        segments: result.segments ?? [],
+      })
+    } catch {
+      iosPathRef.current = null
+      return null
+    }
+  }
+
   async function startRecording(call = false) {
     if (phase.type === 'working') return
     setError(null)
+    const ios = vaakIos()
+    if (ios && !call) {
+      nativeRef.current = true
+      recordedRef.current = 0
+      bookmarksRef.current = []
+      iosPathRef.current = null
+      setBookmarks([])
+      setLiveLines([])
+      setRecordedSeconds(0)
+      setPhase({ type: 'working', label: 'Requesting the microphone…', progress: null })
+      try {
+        await ios.startRecording()
+        const listener = await ios.addListener('level', (event) => setLevel(Math.max(0, Math.min(1, event.value))))
+        levelListenerRef.current = listener
+        setPhase({ type: 'recording' })
+      } catch (caught) {
+        nativeRef.current = false
+        setPhase({ type: 'idle' })
+        setError(micErrorMessage(caught))
+      }
+      return
+    }
     const bridge = androidBridge()
     if (bridge) {
       nativeRef.current = true
@@ -501,6 +613,33 @@ export function useTranscription() {
   }
 
   async function stopRecording() {
+    if (nativeRef.current && vaakIos()) {
+      const ios = vaakIos()
+      nativeRef.current = false
+      setLevel(0)
+      void levelListenerRef.current?.remove()
+      levelListenerRef.current = null
+      setPhase({ type: 'working', label: 'Finishing the recording…', progress: null })
+      if (!ios) {
+        setPhase({ type: 'idle' })
+        setError('The iPhone recorder is not available. Allow the microphone and try again.')
+        return
+      }
+      try {
+        const stopped = await ios.stopRecording()
+        iosPathRef.current = stopped.path
+        const response = await fetch(iosFileUrl(stopped.path))
+        if (!response.ok) throw new Error('The recording could not be read back.')
+        const blob = await response.blob()
+        const file = new File([blob], 'recording.wav', { type: 'audio/wav' })
+        await ingestRecording(file)
+      } catch (caught) {
+        iosPathRef.current = null
+        setPhase({ type: 'idle' })
+        setError(micErrorMessage(caught))
+      }
+      return
+    }
     if (nativeRef.current) {
       nativeRef.current = false
       setLevel(0)
@@ -752,6 +891,47 @@ export function useTranscription() {
     setOnComplete: useCallback((fn: NonNullable<typeof onCompleteRef.current> | null) => {
       onCompleteRef.current = fn
     }, []),
+  }
+}
+
+function browserEngineLabel(settings: Settings): string {
+  const names = { tiny: 'Tiny', base: 'Base', small: 'Small' } as const
+  return `In browser · Whisper ${names[settings.browserModel]}`
+}
+
+function cloudSelected(settings: Settings): boolean {
+  if (settings.engine === 'groq') return settings.groqApiKey.trim().length > 0
+  if (settings.engine === 'openai') return settings.openaiApiKey.trim().length > 0
+  if (settings.engine === 'gemini') return settings.geminiApiKey.trim().length > 0
+  if (settings.engine === 'assemblyai') return settings.assemblyApiKey.trim().length > 0
+  if (settings.engine === 'deepgram') return settings.deepgramApiKey.trim().length > 0
+  return false
+}
+
+function fallbackEngine(settings: Settings): EngineId | null {
+  if (settings.groqApiKey.trim()) return 'groq'
+  if (settings.openaiApiKey.trim()) return 'openai'
+  if (settings.geminiApiKey.trim()) return 'gemini'
+  if (settings.assemblyApiKey.trim()) return 'assemblyai'
+  if (settings.deepgramApiKey.trim()) return 'deepgram'
+  return null
+}
+
+async function settingsForSpeakers(current: Settings): Promise<Settings> {
+  const uploads =
+    (current.speakerMode === 'assemblyai' && current.assemblyApiKey.trim().length > 0) ||
+    (current.speakerMode === 'deepgram' && current.deepgramApiKey.trim().length > 0) ||
+    (current.engine === 'gemini' && current.geminiApiKey.trim().length > 0) ||
+    hasAnalysisKey(current)
+  if (!uploads || (await ensureThirdPartyConsent())) return current
+  return {
+    ...current,
+    groqApiKey: '',
+    openaiApiKey: '',
+    geminiApiKey: '',
+    assemblyApiKey: '',
+    deepgramApiKey: '',
+    speakerMode: 'approximate',
   }
 }
 

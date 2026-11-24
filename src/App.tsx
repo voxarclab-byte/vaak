@@ -1,6 +1,7 @@
 import { Settings } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { toast, Toaster } from 'sonner'
+import { ConsentDialog } from './components/consent-dialog.tsx'
 import { LibraryView } from './components/library-view.tsx'
 import { MeetingView } from './components/meeting-view.tsx'
 import { RecordScreen } from './components/record-screen.tsx'
@@ -10,6 +11,8 @@ import { useTranscription } from './hooks/use-transcription.ts'
 import { buildOtterNotes } from './lib/otter.ts'
 import { decryptBackup, encryptBackup } from './lib/backup.ts'
 import { deleteMeeting, getAudio, getMeeting, listMeetings, putAudio, putMeeting, seedLibrary } from './lib/idb.ts'
+import { vaakIos } from './lib/native-ios.ts'
+import { isIosApp } from './lib/platform.ts'
 import { meetingFromTranscript } from './lib/save-meeting.ts'
 import type { Meeting } from './lib/meetings.ts'
 
@@ -33,6 +36,18 @@ export default function App() {
   const [audioUrls, setAudioUrls] = useState<string[]>([])
   const meetingId = hash.startsWith('#/m/') ? decodeURIComponent(hash.slice(4)) : null
   const pendingId = useRef<string | null>(null)
+  const startFromShortcut = useRef<() => void>(() => {})
+  const ios = isIosApp()
+  const phaseRef = useRef(app.phase.type)
+  const toggleRef = useRef(app.toggleRecording)
+  useEffect(() => {
+    phaseRef.current = app.phase.type
+    toggleRef.current = app.toggleRecording
+    startFromShortcut.current = () => {
+      window.location.hash = '#/record'
+      if (phaseRef.current !== 'recording') void toggleRef.current()
+    }
+  })
 
   async function refresh() {
     setMeetings(await listMeetings())
@@ -40,6 +55,30 @@ export default function App() {
 
   useEffect(() => {
     void seedLibrary().then(refresh)
+  }, [])
+
+  useEffect(() => {
+    const native = vaakIos()
+    if (!native) return
+    let remove = () => {}
+    let pending = false
+    const start = () => {
+      if (pending) return
+      pending = true
+      window.setTimeout(() => {
+        pending = false
+      }, 1500)
+      startFromShortcut.current()
+    }
+    void native.addListener('startRecording', start).then((handle) => {
+      remove = () => {
+        void handle.remove()
+      }
+    })
+    void native.consumeStartRequest().then((result) => {
+      if (result.start) start()
+    })
+    return () => remove()
   }, [])
 
   useEffect(() => {
@@ -194,7 +233,7 @@ export default function App() {
     <div className="min-h-svh">
       <header className="no-print sticky top-0 z-30 border-b border-line/80 bg-paper/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
-          <button type="button" className="flex min-w-0 items-center gap-3 text-left" onClick={() => (window.location.hash = '#/')}>
+          <button type="button" className="flex min-w-0 items-center gap-3 text-left" aria-label="Vaak home" onClick={() => (window.location.hash = '#/')}>
             <Mark />
             <span className="min-w-0">
               <span className="block font-serif text-[1.6rem] leading-none text-ink">Vaak</span>
@@ -205,7 +244,7 @@ export default function App() {
             <span className={`hidden rounded-full border px-3 py-1 text-xs sm:inline ${needsKey ? 'border-clay/50 text-clay' : 'border-line text-soft'}`}>
               {needsKey ? 'Add a key for live text' : app.engineLabel}
             </span>
-            <Button variant="outline" size="icon" aria-label="Settings" onClick={() => setSettingsOpen(true)}>
+            <Button variant="outline" size="icon" aria-label="Settings" data-screen="settings" onClick={() => setSettingsOpen(true)}>
               <Settings className="h-4 w-4" />
             </Button>
           </div>
@@ -215,7 +254,9 @@ export default function App() {
         <div className="no-print border-b border-line bg-card">
           <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center">
             <p className="text-sm text-ink">
-              Vaak keeps recordings on this device. Add a key only if you want Groq, AssemblyAI, Deepgram, or a meeting bot. No account is required.
+              {ios
+                ? 'Vaak keeps recordings on this iPhone. Speech recognition runs here. A key is optional, and audio is sent only after you agree. No account is required.'
+                : 'Vaak keeps recordings on this device. Add a key only if you want Groq, AssemblyAI, Deepgram, or a meeting bot. No account is required.'}
             </p>
             <Button
               size="sm"
@@ -281,8 +322,9 @@ export default function App() {
       {app.error ? <p className="mx-auto max-w-3xl px-4 pb-6 text-sm text-clay">{app.error}</p> : null}
 
       <footer className="no-print mx-auto max-w-6xl px-4 pb-8 text-xs leading-relaxed text-soft">
-        Meetings stay in this browser. Recordings run to 60:00. A Groq key is the fast path for live text, Hindi, Tamil,
-        and the briefing. No account, no server.{' '}
+        {ios
+          ? 'Meetings stay on this iPhone. Recordings run to 60:00 and continue in the background only while you are recording. No account and nothing to buy.'
+          : 'Meetings stay in this browser. Recordings run to 60:00. A Groq key is the fast path for live text, Hindi, Tamil, and the briefing. No account, no server.'}{' '}
         <a className="underline underline-offset-2" href="./privacy.html">
           Privacy
         </a>
@@ -293,6 +335,7 @@ export default function App() {
       </footer>
 
       <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} settings={app.settings} onChange={app.updateSettings} />
+      <ConsentDialog />
       <Toaster position="top-center" theme="dark" />
     </div>
   )

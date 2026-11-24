@@ -71,7 +71,7 @@ export function LibraryView({
             className="pl-9"
           />
         </div>
-        <Button variant="clay" onClick={onRecord} className="shrink-0">
+        <Button variant="clay" onClick={onRecord} className="shrink-0" aria-label="Record">
           <Mic className="h-4 w-4" />
           Record
         </Button>
@@ -143,7 +143,7 @@ export function LibraryView({
         <ul className="mt-4 space-y-3">
           {shown.map((meeting) => (
             <li key={meeting.id} className="rounded-3xl border border-line bg-card p-4">
-              <button type="button" className="w-full text-left" onClick={() => onOpen(meeting.id)}>
+              <button type="button" className="w-full text-left" aria-label={meeting.title} onClick={() => onOpen(meeting.id)}>
                 <span className="flex items-baseline justify-between gap-3">
                   <span className="font-serif text-xl leading-tight text-ink">{meeting.title}</span>
                   <span className="shrink-0 text-xs text-soft">{formatClock(meeting.durationSec)}</span>

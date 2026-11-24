@@ -1,3 +1,4 @@
+import { ensureThirdPartyConsent } from './consent.ts'
 import { detectCodeMix, languageName, normalizeLanguageCode } from './language.ts'
 import { cleanTranscript } from './text.ts'
 import type { LanguageChoice, Segment, Transcript } from './types.ts'
@@ -33,6 +34,7 @@ export async function transcribeWithAssembly(options: {
 }): Promise<Transcript> {
   const key = options.apiKey.trim()
   if (!key) throw new Error('Add an AssemblyAI API key in Settings. It stays in this browser.')
+  if (!(await ensureThirdPartyConsent())) throw new Error('Vaak did not send the audio. It stays on this device.')
   options.onStatus('Uploading audio to AssemblyAI…')
   const upload = await fetch('https://api.assemblyai.com/v2/upload', {
     method: 'POST',

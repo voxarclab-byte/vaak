@@ -109,6 +109,7 @@ export function ControlPanel({
         <p
           className={`mt-3 font-medium tabular-nums ${nearLimit ? 'text-lg text-clay-deep' : 'text-ink'} ${recording ? 'text-lg' : 'text-sm'}`}
           aria-live="polite"
+          aria-label={recording ? `Recording timer ${clock}` : 'Record length'}
         >
           {recording ? `${clock} / ${formatClock(MAX_RECORD_SECONDS)}` : busy && phase.type === 'working' ? phase.label : 'Record'}
         </p>
