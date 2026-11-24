@@ -48,6 +48,11 @@
 
       <p>The Android app records in a WebView so it can capture the microphone, and on Android 10 or newer the audio playing on the phone, with a visible notification. That recording stays on the device until you transcribe it.</p>
 
+      <h2>Vaak for iPhone</h2>
+      <p>By default, transcription uses Apple speech recognition on the iPhone, forced on-device, so the audio is not uploaded. Recordings, transcripts, and settings, including any API key you paste, are stored only on the iPhone. There is no account, no sign-in, no advertising, no analytics, no tracking, and no in-app purchases. Voxarc does not run a server that receives data from the iPhone app.</p>
+      <p>If you add your own API key for Groq, OpenAI, Gemini, AssemblyAI, or Deepgram and agree to the consent prompt, audio and/or transcript text goes directly from the iPhone to that provider. The provider’s own privacy policy then applies to what they receive. Voxarc never sees the key, the audio, or the transcript.</p>
+      <p>Microphone access is used only to record when you tap Record, or when you start a recording with Siri. Background audio is used only while a recording is in progress, shown by a Live Activity. Speech recognition permission is used for on-device transcription. Notifications only tell you that a transcript is ready. Delete a meeting in the app to remove it, or delete the app to remove everything stored in Vaak on the iPhone.</p>
+
       <h2>Calls, live text, names, and backups</h2>
       <p>On a computer you can record a browser tab, such as a Zoom, Meet, or Teams tab, mixed with your microphone. That audio stays on this device unless you have saved your own API key and chosen Groq, OpenAI, or Gemini.</p>
       <p>While you are recording with a cloud key, Vaak sends a short slice of audio to that provider about every six seconds so text can appear, then runs a full pass when you stop. Names and terms you save in Settings are included in those requests and in the notes. They stay in this browser.</p>
