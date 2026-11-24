@@ -20,8 +20,12 @@ final class VaakUITests: XCTestCase {
         saveShot("01-home")
 
         record.tap()
-        let start = app.buttons["Start recording"]
-        XCTAssertTrue(start.waitForExistence(timeout: 15), "Record screen did not show the microphone")
+        let start = element(app, "Start recording")
+        if !start.waitForExistence(timeout: 15) {
+            saveShot("fail-record-screen")
+            print("VAAK-A11Y-TREE\n" + app.debugDescription)
+        }
+        XCTAssertTrue(start.exists, "Record screen did not show the microphone")
         addUIInterruptionMonitor(withDescription: "permissions") { alert in
             let allow = alert.buttons["Allow"]
             if allow.exists {
@@ -37,24 +41,24 @@ final class VaakUITests: XCTestCase {
         }
         start.tap()
         app.tap()
-        let timer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '60:00'")).firstMatch
+        let timer = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '60:00' OR label CONTAINS 'Recording timer' OR value CONTAINS '60:00'")).firstMatch
         XCTAssertTrue(timer.waitForExistence(timeout: 20), "Recording timer did not start")
         sleep(1)
         saveShot("02-recording")
 
-        app.buttons["Stop recording"].tap()
-        let home = app.buttons["Vaak home"]
+        element(app, "Stop recording").tap()
+        let home = element(app, "Vaak home")
         XCTAssertTrue(home.waitForExistence(timeout: 8))
         home.tap()
 
-        let meeting = app.buttons["RAG launch sync"]
+        let meeting = app.staticTexts["RAG launch sync"]
         XCTAssertTrue(meeting.waitForExistence(timeout: 20), "Sample meeting was not on the home screen")
         meeting.tap()
-        let line = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Priya'")).firstMatch
+        let line = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Priya' OR value CONTAINS 'Priya'")).firstMatch
         XCTAssertTrue(line.waitForExistence(timeout: 15), "Sample transcript did not appear")
         saveShot("03-transcript")
 
-        app.buttons["Share"].tap()
+        element(app, "Share").tap()
         let copy = app.buttons["Copy"]
         let saveToFiles = app.buttons["Save to Files"]
         let activity = app.otherElements["ActivityListView"]
@@ -67,10 +71,19 @@ final class VaakUITests: XCTestCase {
             app.swipeDown()
         }
 
-        app.buttons["Settings"].tap()
+        element(app, "Settings").tap()
         let title = app.staticTexts["Settings"]
         XCTAssertTrue(title.waitForExistence(timeout: 8), "Settings did not open")
         saveShot("05-settings")
+    }
+
+    private func element(_ app: XCUIApplication, _ label: String) -> XCUIElement {
+        let button = app.buttons[label]
+        if button.waitForExistence(timeout: 2) {
+            return button
+        }
+        let predicate = NSPredicate(format: "label ==[c] %@ OR identifier ==[c] %@", label, label)
+        return app.descendants(matching: .any).matching(predicate).firstMatch
     }
 
     private func saveShot(_ name: String) {
