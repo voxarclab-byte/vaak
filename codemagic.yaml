@@ -11,9 +11,11 @@ workflows:
     environment:
       xcode: latest
       ios_signing:
-        distribution_type: app_store
-        bundle_identifier: io.voxarc.vaak
-        # Also upload an App Store profile for the Live Activity extension io.voxarc.vaak.liveactivity.
+        provisioning_profiles:
+          - vaak_appstore
+          - vaak_liveactivity_appstore
+        certificates:
+          - voxarc_dist
     scripts:
       - name: Install npm dependencies
         script: npm ci
