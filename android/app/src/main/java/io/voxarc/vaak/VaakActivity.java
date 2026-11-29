@@ -48,12 +48,12 @@ public class VaakActivity extends Activity {
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return !httpUrl(request == null ? null : request.getUrl());
+                return routeNavigation(request == null ? null : request.getUrl());
             }
 
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                return !httpUrl(url == null ? null : Uri.parse(url));
+                return routeNavigation(url == null ? null : Uri.parse(url));
             }
         });
         webView.setWebChromeClient(new WebChromeClient() {
@@ -78,6 +78,34 @@ public class VaakActivity extends Activity {
         if (uri == null) return false;
         String scheme = uri.getScheme();
         return "https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme);
+    }
+
+    /** True when the URL belongs to the page this app ships with (the only origin that may use VaakNative). */
+    private boolean ownPage(Uri uri) {
+        if (!httpUrl(uri) || uri.getHost() == null) return false;
+        Uri home = Uri.parse(LaunchPolicy.url(this, null));
+        if (uri.getHost().equalsIgnoreCase(home.getHost())) return "https".equalsIgnoreCase(uri.getScheme());
+        // Debug builds may browse the local dev server; release builds never get here.
+        return LaunchPolicy.allowsHost(uri.getHost());
+    }
+
+    /**
+     * Returns true to cancel the WebView navigation. The app's own pages load in place.
+     * Any other web link opens in the user's browser, so the WebView and its native bridge
+     * never render a page from another site. Non-web schemes are dropped.
+     */
+    private boolean routeNavigation(Uri uri) {
+        if (ownPage(uri)) return false;
+        if (httpUrl(uri)) {
+            try {
+                Intent view = new Intent(Intent.ACTION_VIEW, uri);
+                view.addCategory(Intent.CATEGORY_BROWSABLE);
+                startActivity(view);
+            } catch (RuntimeException ignored) {
+                // No browser installed: the link is simply not opened.
+            }
+        }
+        return true;
     }
 
     void beginMic() {

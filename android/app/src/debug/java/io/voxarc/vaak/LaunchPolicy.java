@@ -17,4 +17,8 @@ final class LaunchPolicy {
         }
         return activity.getString(R.string.launchUrl);
     }
+
+    static boolean allowsHost(String host) {
+        return "127.0.0.1".equals(host) || "10.0.2.2".equals(host);
+    }
 }
