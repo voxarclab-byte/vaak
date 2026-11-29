@@ -13,4 +13,8 @@ final class LaunchPolicy {
     static String url(Activity activity, Intent intent) {
         return activity.getString(R.string.launchUrl);
     }
+
+    static boolean allowsHost(String host) {
+        return false;
+    }
 }
