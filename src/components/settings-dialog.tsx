@@ -247,7 +247,7 @@ export function SettingsDialog({
             shown={show === 'recall'}
             onToggle={() => setShow((current) => (current === 'recall' ? null : 'recall'))}
             onChange={(value) => onChange({ ...settings, recallApiKey: value.trim() })}
-            hint="Sends a bot to a Zoom, Meet, or Teams link. The meeting URL and audio go to Recall.ai, not to Voxarc."
+            hint="Sends a bot to a Zoom, Meet, or Teams link. The meeting URL and audio go to Recall.ai, not to the developer."
           />
           )}
           {ios ? null : (
