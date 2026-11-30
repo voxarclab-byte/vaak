@@ -1,6 +1,9 @@
 name: iOS App Store build
 on:
   workflow_dispatch:
+  push:
+    branches: [ios]
+    paths: [".github/workflows/ios-appstore.yml", "ci/**"]
 jobs:
   build:
     runs-on: macos-latest
